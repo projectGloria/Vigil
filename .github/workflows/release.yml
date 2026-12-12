@@ -68,12 +68,9 @@ jobs:
       - name: Stage application payload
         shell: pwsh
         run: |
-           = "Stop"
-          if (Test-Path stage) { Remove-Item -Recurse -Force stage }
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Path stage | Out-Null
-           = "target\release\vigil.exe"
-          if (-not (Test-Path )) { throw "Built binary not found: " }
-          Copy-Item  "stage\vigil.exe"
+          Copy-Item -LiteralPath "target\release\vigil.exe" -Destination stage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
