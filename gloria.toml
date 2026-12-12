@@ -1,6 +1,6 @@
 id = "Vigil"
 name = "Vigil"
-version = "0.1.1"
+version = "0.1.2"
 main_exe = "vigil.exe"
 icon = "Vigil.ico"
 accent = "#FF6B00"

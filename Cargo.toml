@@ -1,6 +1,6 @@
 [package]
 name = "vigil"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Lightweight Desktop GUI, TUI, and CLI idle-watcher and channel points auto-claimer for Twitch and Kick"
 
