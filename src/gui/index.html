@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vigil</title>
+<style>
+  :root {
+    --bg: #0d0f13;
+    --sidebar: #101319;
+    --card: #14171f;
+    --elevated: #1b1f2a;
+    --hover: #222736;
+    --border: #252a38;
+    --text: #eef1f7;
+    --muted: #8b93a7;
+    --dim: #5e667a;
+    --accent: #6366f1;
+    --accent-hover: #7577f5;
+    --twitch: #9146ff;
+    --twitch-soft: rgba(145, 70, 255, 0.14);
+    --kick: #53fc18;
+    --kick-soft: rgba(83, 252, 24, 0.12);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --cyan: #06b6d4;
+    --cyan-soft: rgba(6, 182, 212, 0.14);
+    --blue: #3b82f6;
+    --blue-soft: rgba(59, 130, 246, 0.14);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  .app {
+    display: flex;
+    height: calc(100vh - 36px);
+    width: 100vw;
+  }
+
+  /* Custom title bar (frameless window) */
+  .titlebar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    -webkit-app-region: no-drag;
+  }
+  .titlebar-title {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 14px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .titlebar-icon { width: 16px; height: 16px; flex-shrink: 0; }
+  .win-controls { display: flex; height: 100%; }
+  .win-btn {
+    width: 46px;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    cursor: default;
+  }
+  .win-btn:hover { background: var(--elevated); color: var(--text); }
+  .win-btn.close:hover { background: #e81123; color: #fff; }
+  .win-btn svg { width: 10px; height: 10px; }
+
+  .rz { position: fixed; z-index: 200; }
+  .rz.l, .rz.r { top: 6px; bottom: 6px; width: 5px; cursor: ew-resize; }
+  .rz.t, .rz.b { left: 6px; right: 6px; height: 5px; cursor: ns-resize; }
+  .rz.l { left: 0; } .rz.r { right: 0; } .rz.t { top: 0; } .rz.b { bottom: 0; }
+  .rz.tl, .rz.tr, .rz.bl, .rz.br { width: 8px; height: 8px; }
+  .rz.tl { top: 0; left: 0; cursor: nwse-resize; }
+  .rz.br { bottom: 0; right: 0; cursor: nwse-resize; }
+  .rz.tr { top: 0; right: 0; cursor: nesw-resize; }
+  .rz.bl { bottom: 0; left: 0; cursor: nesw-resize; }
+  body.maximized .rz { display: none; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 220px;
+    flex-shrink: 0;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 18px 12px 14px;
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
+  }
+
+  .nav-btn:hover {
+    background: var(--elevated);
+    color: var(--text);
+  }
+
+  .nav-btn.active {
+    background: var(--elevated);
+    color: var(--text);
+    border-color: var(--border);
+  }
+
+  .nav-btn svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+
+  .sidebar-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Main content */
+  .main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 28px;
+  }
+
+  .view {
+    display: none;
+    max-width: 1040px;
+    margin: 0 auto;
+    animation: fadeIn 0.14s ease-out;
+  }
+
+  .view.active {
+    display: block;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .page-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .page-sub {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 2px;
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--elevated);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    white-space: nowrap;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--hover);
+    border-color: #343b4e;
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+
+  .btn-twitch {
+    background: var(--twitch);
+    border-color: var(--twitch);
+    color: #fff;
+  }
+
+  .btn-twitch:hover:not(:disabled) {
+    filter: brightness(1.1);
+  }
+
+  .btn-kick {
+    background: var(--kick);
+    border-color: var(--kick);
+    color: #091106;
+  }
+
+  .btn-kick:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+
+  .btn-danger {
+    color: var(--red);
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.08);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: rgba(239, 68, 68, 0.16);
+  }
+
+  .btn-sm {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .btn-full {
+    width: 100%;
+  }
+
+  /* Cards & Grids */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+  }
+
+  .platform-card {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .platform-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+  }
+
+  .platform-card.twitch::before { background: var(--twitch); }
+  .platform-card.kick::before { background: var(--kick); }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .platform-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 15px;
+  }
+
+  .platform-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+
+  .platform-dot.twitch { background: var(--twitch); }
+  .platform-dot.kick { background: var(--kick); }
+
+  .account-pill {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+
+  .status-pill .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .status-active { color: var(--green); background: var(--green-soft); }
+  .status-active .dot { animation: pulse 1.8s infinite; }
+  .status-connecting { color: var(--cyan); background: var(--cyan-soft); }
+  .status-waiting { color: var(--blue); background: var(--blue-soft); }
+  .status-reconnecting { color: var(--amber); background: var(--amber-soft); }
+  .status-error { color: var(--red); background: var(--red-soft); }
+  .status-idle { color: var(--muted); background: var(--elevated); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  .channel-hero {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .channel-name {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .channel-detail {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+    min-height: 17px;
+  }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .metric {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 10px;
+  }
+
+  .metric-label {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+
+  .metric-val {
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .metric-val.earned {
+    color: var(--green);
+  }
+
+  /* Avatars */
+  .avatar {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 17px;
+    color: #fff;
+    background: var(--elevated);
+    border: 2px solid var(--border);
+    text-transform: uppercase;
+  }
+  .avatar.twitch { background: var(--twitch-soft); border-color: var(--twitch); }
+  .avatar.kick { background: var(--kick-soft); border-color: var(--kick); }
+  .avatar.sm { width: 30px; height: 30px; font-size: 12px; border-width: 1px; }
+  .avatar.lg { width: 56px; height: 56px; font-size: 21px; }
+  .avatar img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .hero-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+  /* Log panel */
+  .log-card {
+    display: flex;
+    flex-direction: column;
+    height: 310px;
+    min-width: 0;
+  }
+  .log-grid { margin-top: 16px; }
+  .log-title { display: flex; align-items: center; gap: 8px; }
+
+  .log-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .log-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .segmented {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .seg-btn.active {
+    background: var(--elevated);
+    color: var(--text);
+  }
+
+  .log-body {
+    flex: 1;
+    overflow-y: auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    user-select: text;
+  }
+
+  .log-line {
+    color: #c5ccdb;
+    word-break: break-word;
+  }
+
+  .log-line .ts { color: var(--dim); }
+  .log-line .tag-twitch { color: #b580ff; font-weight: 600; }
+  .log-line .tag-kick { color: var(--kick); font-weight: 600; }
+
+  /* Channels page */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .add-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .input {
+    width: 100%;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    outline: none;
+    transition: border-color 0.14s;
+  }
+
+  .input:focus {
+    border-color: var(--accent);
+  }
+
+  .channel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .channel-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: grab;
+    transition: border-color 0.14s, background 0.14s;
+  }
+
+  .channel-item:hover {
+    border-color: #363d52;
+  }
+
+  .channel-item.dragging {
+    opacity: 0.45;
+  }
+
+  .channel-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .rank {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    width: 28px;
+  }
+
+  .ch-slug {
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .live-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--green);
+    background: var(--green-soft);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .channel-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .icon-btn:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--hover);
+  }
+
+  .icon-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .icon-btn.remove:hover:not(:disabled) {
+    color: var(--red);
+    border-color: rgba(239, 68, 68, 0.4);
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 36px 20px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  /* Accounts page */
+  .acct-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .acct-user {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .acct-meta {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .laterna-card {
+    margin-top: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  /* Stats table */
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+
+  .kpi-label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .kpi-val {
+    font-size: 24px;
+    font-weight: 700;
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stats-head { margin-bottom: 12px; }
+  .kpi-row { margin-bottom: 0; }
+  .kpi-row .kpi-val { font-size: 19px; }
+  .stats-col { min-width: 0; }
+
+  .table-wrap {
+    margin-top: 16px;
+    overflow: hidden;
+    padding: 0;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th, td {
+    text-align: left;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--elevated);
+  }
+
+  td {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+
+  .num {
+    text-align: right;
+  }
+
+  /* Settings */
+  .settings-group {
+    margin-bottom: 16px;
+  }
+
+  .group-title {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    color: var(--text);
+  }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .setting-row:first-of-type {
+    border-top: none;
+    padding-top: 0;
+  }
+
+  .setting-label {
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .setting-desc {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+
+  .num-input {
+    width: 92px;
+    padding: 6px 10px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .range-inputs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  /* Toggle switch */
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.16s, border-color 0.16s;
+  }
+
+  .slider::before {
+    content: "";
+    position: absolute;
+    height: 16px;
+    width: 16px;
+    left: 2px;
+    top: 2px;
+    background: var(--muted);
+    border-radius: 50%;
+    transition: transform 0.16s, background 0.16s;
+  }
+
+  .switch input:checked + .slider {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .switch input:checked + .slider::before {
+    transform: translateX(18px);
+    background: #fff;
+  }
+
+  /* Toasts */
+  .toast-wrap {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 100;
+    pointer-events: none;
+  }
+
+  .toast {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    color: var(--text);
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    animation: fadeIn 0.15s ease-out;
+  }
+
+  .toast.success { border-left-color: var(--green); }
+  .toast.error { border-left-color: var(--red); }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #282e3e; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #363e52; }
+
+  @media (max-width: 860px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="titlebar" id="titlebar">
+  <div class="titlebar-title">
+    <img class="titlebar-icon" src="data:image/x-icon;base64,{{VIGIL_ICON}}" alt="" draggable="false">
+    Vigil
+  </div>
+  <div class="win-controls">
+    <button class="win-btn" id="win-min" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></button>
+    <button class="win-btn" id="win-max" title="Maximize"><svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" fill="none"/></svg></button>
+    <button class="win-btn close" id="win-close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" fill="none"/></svg></button>
+  </div>
+</div>
+<div class="rz l" data-edge="left"></div><div class="rz r" data-edge="right"></div>
+<div class="rz t" data-edge="top"></div><div class="rz b" data-edge="bottom"></div>
+<div class="rz tl" data-edge="topleft"></div><div class="rz tr" data-edge="topright"></div>
+<div class="rz bl" data-edge="bottomleft"></div><div class="rz br" data-edge="bottomright"></div>
+<div class="app">
+  <aside class="sidebar">
+    <nav class="nav">
+      <button class="nav-btn active" data-view="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        Dashboard
+      </button>
+      <button class="nav-btn" data-view="channels">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        Channels
+      </button>
+      <button class="nav-btn" data-view="accounts">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        Accounts
+      </button>
+      <button class="nav-btn" data-view="stats">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        Stats
+      </button>
+      <button class="nav-btn" data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
+        Settings
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button class="btn btn-danger btn-sm btn-full" id="btn-sidebar-toggle-all">Stop All</button>
+      <button class="btn btn-sm btn-full" id="btn-rescan">Re-scan All</button>
+      <button class="btn btn-sm btn-full" id="btn-tray">Minimize to Tray</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- Dashboard View -->
+    <section class="view active" id="view-dashboard">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Dashboard</h1>
+          <p class="page-sub">Live Twitch &amp; Kick watcher status and channel points auto-claim</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-danger" id="btn-toggle-all">Stop All</button>
+          <button class="btn" id="btn-dash-rescan">Re-scan Channels</button>
+        </div>
+      </div>
+
+      <div class="grid-2" id="platform-cards"></div>
+
+      <div class="grid-2 log-grid">
+        <div class="card log-card">
+          <div class="log-header">
+            <div class="log-title"><span class="platform-dot twitch"></span> Twitch Log</div>
+            <button class="btn btn-sm" data-clear-log="twitch">Clear</button>
+          </div>
+          <div class="log-body" id="log-body-twitch"></div>
+        </div>
+        <div class="card log-card">
+          <div class="log-header">
+            <div class="log-title"><span class="platform-dot kick"></span> Kick Log</div>
+            <button class="btn btn-sm" data-clear-log="kick">Clear</button>
+          </div>
+          <div class="log-body" id="log-body-kick"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Channels View -->
+    <section class="view" id="view-channels">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Priority Channels</h1>
+          <p class="page-sub">Top of the list has highest priority. Drag rows or use arrows to reorder.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card platform-card twitch">
+          <div class="toolbar">
+            <div class="platform-tag"><span class="platform-dot twitch"></span>Twitch</div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="acct-meta" id="channels-count-twitch">0 channels</span>
+              <button class="btn btn-sm" data-open-file="twitch">Open .txt</button>
+            </div>
+          </div>
+          <form class="add-row" data-add-form="twitch">
+            <input class="input" type="text" placeholder="Twitch username or URL" autocomplete="off">
+            <button class="btn btn-twitch" type="submit">Add</button>
+          </form>
+          <div class="channel-list" id="channel-list-twitch"></div>
+        </div>
+
+        <div class="card platform-card kick">
+          <div class="toolbar">
+            <div class="platform-tag"><span class="platform-dot kick"></span>Kick</div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="acct-meta" id="channels-count-kick">0 channels</span>
+              <button class="btn btn-sm" data-open-file="kick">Open .txt</button>
+            </div>
+          </div>
+          <form class="add-row" data-add-form="kick">
+            <input class="input" type="text" placeholder="Kick username or URL" autocomplete="off">
+            <button class="btn btn-kick" type="submit">Add</button>
+          </form>
+          <div class="channel-list" id="channel-list-kick"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Accounts View -->
+    <section class="view" id="view-accounts">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Accounts</h1>
+          <p class="page-sub">Credentials are encrypted locally using Windows DPAPI.</p>
+        </div>
+      </div>
+
+      <div class="grid-2" id="account-cards"></div>
+
+      <div class="card laterna-card">
+        <div>
+          <div style="font-weight:700;font-size:15px;">Import from Laterna</div>
+          <div class="page-sub">Already signed in to Twitch or Kick in Laterna? Import your sessions in one click.</div>
+        </div>
+        <button class="btn btn-primary" id="btn-import-laterna">Import Sessions</button>
+      </div>
+    </section>
+
+    <!-- Stats View -->
+    <section class="view" id="view-stats">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Lifetime Stats</h1>
+          <p class="page-sub">Total channel points earned and watch time recorded in SQLite.</p>
+        </div>
+        <button class="btn" id="btn-refresh-stats">Refresh</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="stats-col">
+          <div class="platform-tag stats-head"><span class="platform-dot twitch"></span>Twitch</div>
+          <div class="grid-3 kpi-row">
+            <div class="kpi-card"><div class="kpi-label">Points Earned</div><div class="kpi-val" id="kpi-points-twitch">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Watch Time</div><div class="kpi-val" id="kpi-time-twitch">0s</div></div>
+            <div class="kpi-card"><div class="kpi-label">Channels</div><div class="kpi-val" id="kpi-channels-twitch">0</div></div>
+          </div>
+          <div class="card table-wrap">
+            <table>
+              <thead><tr><th>Channel</th><th class="num">Points</th><th class="num">Watch Time</th></tr></thead>
+              <tbody id="stats-tbody-twitch"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="stats-col">
+          <div class="platform-tag stats-head"><span class="platform-dot kick"></span>Kick</div>
+          <div class="grid-3 kpi-row">
+            <div class="kpi-card"><div class="kpi-label">Points Earned</div><div class="kpi-val" id="kpi-points-kick">0</div></div>
+            <div class="kpi-card"><div class="kpi-label">Watch Time</div><div class="kpi-val" id="kpi-time-kick">0s</div></div>
+            <div class="kpi-card"><div class="kpi-label">Channels</div><div class="kpi-val" id="kpi-channels-kick">0</div></div>
+          </div>
+          <div class="card table-wrap">
+            <table>
+              <thead><tr><th>Channel</th><th class="num">Points</th><th class="num">Watch Time</th></tr></thead>
+              <tbody id="stats-tbody-kick"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings View -->
+    <section class="view" id="view-settings">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Settings</h1>
+          <p class="page-sub">Changes are saved directly to options.cfg and applied live.</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn" id="btn-open-options-file">Open options.cfg</button>
+          <button class="btn" id="btn-reset-options">Reset Defaults</button>
+          <button class="btn btn-primary" id="btn-save-options">Save Settings</button>
+        </div>
+      </div>
+
+      <div class="card settings-group">
+        <div class="group-title">Platforms &amp; Auto-Claim</div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Enable Twitch Watcher</div>
+            <div class="setting-desc">Watch Twitch channels and earn Channel Points</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-enable_twitch"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Enable Kick Watcher</div>
+            <div class="setting-desc">Watch Kick channels in priority order</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-enable_kick"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Auto-Claim Bonus Chests</div>
+            <div class="setting-desc">Automatically claim Twitch Channel Points bonus chests</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-auto_claim_bonus"><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div class="card settings-group">
+        <div class="group-title">Channel Rotation</div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Random Channel Switch</div>
+            <div class="setting-desc">Periodically switch between live channels in your list</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-random_channel_switch"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Rotation Interval (minutes)</div>
+            <div class="setting-desc">Random time before switching to another live channel</div>
+          </div>
+          <div class="range-inputs">
+            <input class="input num-input" type="number" min="1" id="opt-rotate_min_minutes">
+            <span>to</span>
+            <input class="input num-input" type="number" min="1" id="opt-rotate_max_minutes">
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Rotation Switch Delay (seconds)</div>
+            <div class="setting-desc">Random pause while switching between live channels</div>
+          </div>
+          <div class="range-inputs">
+            <input class="input num-input" type="number" min="0" id="opt-rotate_delay_min_secs">
+            <span>to</span>
+            <input class="input num-input" type="number" min="0" id="opt-rotate_delay_max_secs">
+          </div>
+        </div>
+      </div>
+
+      <div class="card settings-group">
+        <div class="group-title">Offline &amp; Rescan Delays</div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Offline Switch Delay (seconds)</div>
+            <div class="setting-desc">Pause after a stream goes offline before joining the next</div>
+          </div>
+          <div class="range-inputs">
+            <input class="input num-input" type="number" min="0" id="opt-offline_delay_min_secs">
+            <span>to</span>
+            <input class="input num-input" type="number" min="0" id="opt-offline_delay_max_secs">
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Offline Retry Interval (seconds)</div>
+            <div class="setting-desc">Pause between scans when no listed channels are live (min 10s)</div>
+          </div>
+          <div class="range-inputs">
+            <input class="input num-input" type="number" min="10" id="opt-offline_retry_min_secs">
+            <span>to</span>
+            <input class="input num-input" type="number" min="10" id="opt-offline_retry_max_secs">
+          </div>
+        </div>
+      </div>
+
+      <div class="card settings-group">
+        <div class="group-title">System Tray &amp; Window</div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Enable System Tray Icon</div>
+            <div class="setting-desc">Show Vigil icon in the Windows notification area</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-tray_enabled"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Start Minimized to Tray</div>
+            <div class="setting-desc">Launch Vigil hidden in the system tray</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-start_in_tray"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Close Button Minimizes to Tray</div>
+            <div class="setting-desc">Hide to tray instead of quitting when clicking X</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-close_to_tray"><span class="slider"></span></label>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast-wrap" id="toast-wrap"></div>
+
+<script>
+(() => {
+  const send = (payload) => {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(JSON.stringify(payload));
+    }
+  };
+
+  let appState = null;
+  let statsRows = [];
+  let activeView = "dashboard";
+  let activeChannelPlatform = "twitch"; // legacy
+  let logFilter = "all";
+  let settingsDirty = false;
+  let dragIndex = null;
+  let statsRetries = 0;
+
+  const esc = (s) => String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+  const avatar = (platform, name, url, size = "") => {
+    const initial = esc((name || "?").charAt(0));
+    const img = url
+      ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`
+      : "";
+    return `<span class="avatar ${platform} ${size}">${initial}${img}</span>`;
+  };
+
+  const fmtNum = (n) => Number(n || 0).toLocaleString();
+
+  const fmtDuration = (secs) => {
+    secs = Math.max(0, Math.floor(secs || 0));
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    const s = secs % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+    if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+    return `${s}s`;
+  };
+
+  const healthClass = (h) => {
+    switch (h) {
+      case "Active": return "status-active";
+      case "Connecting":
+      case "Scanning": return "status-connecting";
+      case "Waiting": return "status-waiting";
+      case "Reconnecting": return "status-reconnecting";
+      case "Auth Error": return "status-error";
+      default: return "status-idle";
+    }
+  };
+
+  const toast = (message, level = "info") => {
+    const wrap = document.getElementById("toast-wrap");
+    const el = document.createElement("div");
+    el.className = `toast ${level}`;
+    el.textContent = message;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  };
+
+  // Navigation
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeView = btn.dataset.view;
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${activeView}`));
+      if (activeView === "stats") {
+        send({ cmd: "stats_refresh" });
+      }
+      if (activeView === "settings" && appState) {
+        settingsDirty = false;
+        populateSettings(appState.options);
+      }
+    });
+  });
+
+  // Frameless window controls
+  document.getElementById("win-min").addEventListener("click", () => send({ cmd: "window_min" }));
+  document.getElementById("win-max").addEventListener("click", () => send({ cmd: "window_max" }));
+  document.getElementById("win-close").addEventListener("click", () => send({ cmd: "window_close" }));
+  const titlebar = document.getElementById("titlebar");
+  titlebar.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.target.closest(".win-controls")) return;
+    send({ cmd: "window_drag" });
+  });
+  titlebar.addEventListener("dblclick", (e) => {
+    if (!e.target.closest(".win-controls")) send({ cmd: "window_max" });
+  });
+  document.querySelectorAll(".rz").forEach((el) => {
+    el.addEventListener("mousedown", (e) => {
+      if (e.button === 0) send({ cmd: "window_resize", edge: el.dataset.edge });
+    });
+  });
+
+  // Sidebar & global actions
+  const toggleAllWatching = () => {
+    if (!appState) return;
+    const allPaused = Boolean(appState.platforms.twitch.paused && appState.platforms.kick.paused);
+    send({ cmd: "watch_toggle_all", paused: !allPaused });
+  };
+  document.getElementById("btn-toggle-all").addEventListener("click", toggleAllWatching);
+  document.getElementById("btn-sidebar-toggle-all").addEventListener("click", toggleAllWatching);
+  document.getElementById("btn-rescan").addEventListener("click", () => send({ cmd: "rescan" }));
+  document.getElementById("btn-dash-rescan").addEventListener("click", () => send({ cmd: "rescan" }));
+  document.getElementById("btn-tray").addEventListener("click", () => send({ cmd: "hide_to_tray" }));
+  document.querySelectorAll("[data-clear-log]").forEach((btn) => {
+    btn.addEventListener("click", () => send({ cmd: "logs_clear", platform: btn.dataset.clearLog }));
+  });
+  document.getElementById("btn-import-laterna").addEventListener("click", () => send({ cmd: "auth_import_laterna" }));
+  document.getElementById("btn-refresh-stats").addEventListener("click", () => send({ cmd: "stats_refresh" }));
+
+  // Log filter (removed: logs are separate per platform)
+
+  // Channel add / open file (one card per platform)
+  document.querySelectorAll("[data-open-file]").forEach((btn) => {
+    btn.addEventListener("click", () => send({ cmd: "channel_open_file", platform: btn.dataset.openFile }));
+  });
+
+  document.querySelectorAll("[data-add-form]").forEach((form) => {
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = form.querySelector("input");
+      const val = input.value.trim();
+      if (!val) return;
+      send({ cmd: "channel_add", platform: form.dataset.addForm, channel: val });
+      input.value = "";
+    });
+  });
+
+  // Settings
+  document.querySelectorAll("#view-settings input").forEach((el) => {
+    el.addEventListener("change", () => { settingsDirty = true; });
+    el.addEventListener("input", () => { settingsDirty = true; });
+  });
+
+  document.getElementById("btn-save-options").addEventListener("click", () => {
+    const options = {
+      enable_twitch: document.getElementById("opt-enable_twitch").checked,
+      enable_kick: document.getElementById("opt-enable_kick").checked,
+      auto_claim_bonus: document.getElementById("opt-auto_claim_bonus").checked,
+      random_channel_switch: document.getElementById("opt-random_channel_switch").checked,
+      rotate_min_minutes: Number(document.getElementById("opt-rotate_min_minutes").value || 45),
+      rotate_max_minutes: Number(document.getElementById("opt-rotate_max_minutes").value || 120),
+      rotate_delay_min_secs: Number(document.getElementById("opt-rotate_delay_min_secs").value || 15),
+      rotate_delay_max_secs: Number(document.getElementById("opt-rotate_delay_max_secs").value || 60),
+      offline_delay_min_secs: Number(document.getElementById("opt-offline_delay_min_secs").value || 20),
+      offline_delay_max_secs: Number(document.getElementById("opt-offline_delay_max_secs").value || 90),
+      offline_retry_min_secs: Number(document.getElementById("opt-offline_retry_min_secs").value || 150),
+      offline_retry_max_secs: Number(document.getElementById("opt-offline_retry_max_secs").value || 210),
+      tray_enabled: document.getElementById("opt-tray_enabled").checked,
+      start_in_tray: document.getElementById("opt-start_in_tray").checked,
+      close_to_tray: document.getElementById("opt-close_to_tray").checked,
+    };
+    settingsDirty = false;
+    send({ cmd: "options_save", options });
+  });
+
+  document.getElementById("btn-reset-options").addEventListener("click", () => {
+    settingsDirty = false;
+    send({ cmd: "options_reset" });
+  });
+
+  document.getElementById("btn-open-options-file").addEventListener("click", () => {
+    send({ cmd: "options_open_file" });
+  });
+
+  function renderDashboard() {
+    if (!appState) return;
+    const allPaused = Boolean(appState.platforms.twitch.paused && appState.platforms.kick.paused);
+    const updateGlobalBtn = (btn, sizeClass) => {
+      if (!btn) return;
+      btn.textContent = allPaused ? "Start All" : "Stop All";
+      btn.className = `btn ${allPaused ? "btn-primary" : "btn-danger"}${sizeClass}`;
+    };
+    updateGlobalBtn(document.getElementById("btn-toggle-all"), "");
+    updateGlobalBtn(document.getElementById("btn-sidebar-toggle-all"), " btn-sm btn-full");
+
+    const container = document.getElementById("platform-cards");
+    const defs = [
+      { key: "twitch", name: "Twitch" },
+      { key: "kick", name: "Kick" },
+    ];
+    container.innerHTML = defs.map(({ key, name }) => {
+      const p = appState.platforms[key];
+      const acct = p.signedIn ? (p.username || "Signed in") : "Not signed in";
+      const ch = p.channel || "—";
+      const detail = !p.enabled ? "Disabled in Settings" : (p.detail || "");
+      const bal = p.balance !== null && p.balance !== undefined ? fmtNum(p.balance) : "—";
+      const earned = p.sessionEarned > 0 ? `+${fmtNum(p.sessionEarned)}` : "0";
+      const elapsed = p.health === "Active" ? fmtDuration(p.elapsedSecs) : "—";
+      const queue = `${p.channels.length} ch`;
+      const toggleLabel = p.paused ? "Start Watching" : "Stop Watching";
+      const toggleClass = p.paused ? "btn-primary" : "btn-danger";
+      return `
+        <div class="card platform-card ${key}">
+          <div class="card-top">
+            <div class="platform-tag">
+              <span class="platform-dot ${key}"></span>
+              ${name}
+              <span class="account-pill">${esc(acct)}</span>
+            </div>
+            <span class="status-pill ${healthClass(p.health)}">
+              <span class="dot"></span>${esc(p.health)}
+            </span>
+          </div>
+          <div class="channel-hero">
+            <div class="hero-left">
+              ${avatar(key, p.channel || name, p.avatars && p.avatars[p.channel], "lg")}
+              <div style="min-width:0;">
+                <div class="channel-name">${esc(ch)}</div>
+                <div class="channel-detail">${esc(detail)}</div>
+              </div>
+            </div>
+            <button class="btn btn-sm ${toggleClass}" data-watch-toggle="${key}" data-paused="${p.paused ? "1" : "0"}" ${!p.enabled ? "disabled" : ""}>${toggleLabel}</button>
+          </div>
+          <div class="metrics">
+            <div class="metric">
+              <div class="metric-label">Balance</div>
+              <div class="metric-val">${bal}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Session</div>
+              <div class="metric-val ${p.sessionEarned > 0 ? "earned" : ""}">${earned}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Watch Time</div>
+              <div class="metric-val">${elapsed}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Queue</div>
+              <div class="metric-val">${queue}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.querySelectorAll("button[data-watch-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const paused = btn.dataset.paused === "1";
+        send({ cmd: "watch_toggle", platform: btn.dataset.watchToggle, paused: !paused });
+      });
+    });
+
+    renderLogs();
+  }
+
+  function renderLogs() {
+    if (!appState) return;
+    for (const [key, tag] of [["twitch", "[Twitch]"], ["kick", "[Kick]"]]) {
+      const body = document.getElementById(`log-body-${key}`);
+      const wasAtBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 28;
+      const lines = appState.logs.filter((line) => line.includes(tag));
+      if (lines.length === 0) {
+        body.innerHTML = `<div style="color:var(--dim);">No log entries yet.</div>`;
+        continue;
+      }
+      body.innerHTML = lines.map((line) => {
+        let html = esc(line.replace(tag + " ", "").replace(tag, ""));
+        html = html.replace(/^(\[\d{2}:\d{2}:\d{2}\])/, `<span class="ts">$1</span>`);
+        return `<div class="log-line">${html}</div>`;
+      }).join("");
+      if (wasAtBottom) {
+        body.scrollTop = body.scrollHeight;
+      }
+    }
+  }
+
+  function renderChannels() {
+    renderChannelsFor("twitch");
+    renderChannelsFor("kick");
+  }
+
+  function renderChannelsFor(platform) {
+    if (!appState) return;
+    const activeChannelPlatform = platform;
+    const p = appState.platforms[activeChannelPlatform];
+    const list = p.channels || [];
+    document.getElementById(`channels-count-${platform}`).textContent =
+      `${list.length} channel${list.length === 1 ? "" : "s"}${p.usingCliOverride ? " (CLI override)" : ""}`;
+
+    const container = document.getElementById(`channel-list-${platform}`);
+    if (list.length === 0) {
+      container.innerHTML = `<div class="empty-state">No ${activeChannelPlatform === "twitch" ? "Twitch" : "Kick"} channels configured yet. Add one above to start watching.</div>`;
+      return;
+    }
+
+    container.innerHTML = list.map((ch, idx) => {
+      const isLive = p.health === "Active" && p.channel === ch;
+      return `
+        <div class="channel-item" draggable="true" data-idx="${idx}">
+          <div class="channel-left">
+            <span class="rank">#${idx + 1}</span>
+            ${avatar(activeChannelPlatform, ch, p.avatars && p.avatars[ch], "sm")}
+            <span class="ch-slug">${esc(ch)}</span>
+            ${isLive ? `<span class="live-badge">WATCHING</span>` : ""}
+          </div>
+          <div class="channel-actions">
+            <button class="icon-btn" title="Move to top" data-act="top" data-idx="${idx}" ${idx === 0 ? "disabled" : ""}>⤒</button>
+            <button class="icon-btn" title="Move up" data-act="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""}>▲</button>
+            <button class="icon-btn" title="Move down" data-act="down" data-idx="${idx}" ${idx === list.length - 1 ? "disabled" : ""}>▼</button>
+            <button class="icon-btn remove" title="Remove" data-act="remove" data-ch="${esc(ch)}">✕</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.querySelectorAll("button[data-act]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const act = btn.dataset.act;
+        if (act === "remove") {
+          send({ cmd: "channel_remove", platform: activeChannelPlatform, channel: btn.dataset.ch });
+          return;
+        }
+        const idx = Number(btn.dataset.idx);
+        const next = [...list];
+        if (act === "up" && idx > 0) {
+          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+        } else if (act === "down" && idx < next.length - 1) {
+          [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+        } else if (act === "top" && idx > 0) {
+          const [item] = next.splice(idx, 1);
+          next.unshift(item);
+        }
+        send({ cmd: "channel_reorder", platform: activeChannelPlatform, channels: next });
+      });
+    });
+
+    container.querySelectorAll(".channel-item").forEach((row) => {
+      row.addEventListener("dragstart", () => {
+        dragIndex = Number(row.dataset.idx);
+        row.classList.add("dragging");
+      });
+      row.addEventListener("dragend", () => {
+        row.classList.remove("dragging");
+        dragIndex = null;
+      });
+      row.addEventListener("dragover", (e) => e.preventDefault());
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const dropIndex = Number(row.dataset.idx);
+        if (dragIndex === null || dragIndex === dropIndex) return;
+        const next = [...list];
+        const [moved] = next.splice(dragIndex, 1);
+        next.splice(dropIndex, 0, moved);
+        dragIndex = null;
+        send({ cmd: "channel_reorder", platform: activeChannelPlatform, channels: next });
+      });
+    });
+  }
+
+  function renderAccounts() {
+    if (!appState) return;
+    const container = document.getElementById("account-cards");
+    const defs = [
+      { key: "twitch", name: "Twitch", btnClass: "btn-twitch" },
+      { key: "kick", name: "Kick", btnClass: "btn-kick" },
+    ];
+    container.innerHTML = defs.map(({ key, name, btnClass }) => {
+      const p = appState.platforms[key];
+      const status = p.signedIn
+        ? `<span class="status-pill status-active"><span class="dot"></span>Signed in</span>`
+        : `<span class="status-pill status-idle">Not signed in</span>`;
+      const userText = p.signedIn ? (p.username || "Authenticated") : "No active session";
+      const loginLabel = p.loginPending ? "Waiting for sign-in..." : (p.signedIn ? "Re-authenticate" : `Sign in to ${name}`);
+      return `
+        <div class="card platform-card ${key}">
+          <div class="card-top">
+            <div class="platform-tag"><span class="platform-dot ${key}"></span>${name}</div>
+            ${status}
+          </div>
+          <div class="acct-body">
+            <div>
+              <div class="acct-user">${esc(userText)}</div>
+              <div class="acct-meta">${p.signedIn ? "DPAPI encrypted session active" : "Sign in via WebView2 popup"}</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn ${btnClass}" data-login="${key}" ${p.loginPending ? "disabled" : ""}>${loginLabel}</button>
+              ${p.signedIn ? `<button class="btn btn-danger" data-logout="${key}">Sign out</button>` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    container.querySelectorAll("button[data-login]").forEach((btn) => {
+      btn.addEventListener("click", () => send({ cmd: "auth_login", platform: btn.dataset.login }));
+    });
+    container.querySelectorAll("button[data-logout]").forEach((btn) => {
+      btn.addEventListener("click", () => send({ cmd: "auth_logout", platform: btn.dataset.logout }));
+    });
+  }
+
+  function renderStats() {
+    for (const platform of ["twitch", "kick"]) {
+      const rows = statsRows.filter((r) => r.platform === platform);
+      const totalPoints = rows.reduce((a, r) => a + (r.totalPoints || 0), 0);
+      const totalSecs = rows.reduce((a, r) => a + (r.watchSecs || 0), 0);
+      document.getElementById(`kpi-points-${platform}`).textContent = fmtNum(totalPoints);
+      document.getElementById(`kpi-time-${platform}`).textContent = fmtDuration(totalSecs);
+      document.getElementById(`kpi-channels-${platform}`).textContent = fmtNum(rows.length);
+
+      const tbody = document.getElementById(`stats-tbody-${platform}`);
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:28px;">No stats recorded yet.</td></tr>`;
+        continue;
+      }
+      tbody.innerHTML = rows.map((r) => `
+        <tr>
+          <td style="font-weight:600;"><span style="display:inline-flex;align-items:center;gap:10px;">${avatar(r.platform, r.channel, r.avatar, "sm")}${esc(r.channel)}</span></td>
+          <td class="num">${fmtNum(r.totalPoints)}</td>
+          <td class="num">${fmtDuration(r.watchSecs)}</td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  function populateSettings(opts) {
+    if (!opts) return;
+    const bools = ["enable_twitch", "enable_kick", "auto_claim_bonus", "random_channel_switch", "tray_enabled", "start_in_tray", "close_to_tray"];
+    for (const k of bools) {
+      const el = document.getElementById(`opt-${k}`);
+      if (el) el.checked = Boolean(opts[k]);
+    }
+    const nums = [
+      "rotate_min_minutes", "rotate_max_minutes",
+      "rotate_delay_min_secs", "rotate_delay_max_secs",
+      "offline_delay_min_secs", "offline_delay_max_secs",
+      "offline_retry_min_secs", "offline_retry_max_secs",
+    ];
+    for (const k of nums) {
+      const el = document.getElementById(`opt-${k}`);
+      if (el) el.value = opts[k];
+    }
+  }
+
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", (event) => {
+      const msg = event.data;
+      if (!msg || !msg.type) return;
+      if (msg.type === "state") {
+        appState = msg.data;
+        document.body.classList.toggle("maximized", Boolean(appState.maximized));
+        renderDashboard();
+        renderChannels();
+        renderAccounts();
+        if (!settingsDirty) {
+          populateSettings(appState.options);
+        }
+      } else if (msg.type === "stats") {
+        statsRows = msg.data || [];
+        renderStats();
+        if (activeView === "stats" && statsRetries < 3 && statsRows.some((r) => !r.avatar)) {
+          statsRetries++;
+          setTimeout(() => { if (activeView === "stats") send({ cmd: "stats_refresh" }); }, 2000);
+        } else if (statsRows.every((r) => r.avatar)) {
+          statsRetries = 0;
+        }
+      } else if (msg.type === "toast") {
+        toast(msg.message, msg.level || "info");
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    send({ cmd: "init" });
+  });
+})();
+</script>
+</body>
+</html>
