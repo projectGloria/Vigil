@@ -1,0 +1,8 @@
+id = "Vigil"
+name = "Vigil"
+version = "0.1.1"
+main_exe = "vigil.exe"
+icon = "Vigil.ico"
+accent = "#FF6B00"
+description = "Lightweight Desktop GUI, TUI, and CLI idle-watcher and channel points auto-claimer for Twitch and Kick"
+data_folders = ['%APPDATA%\Vigil']
