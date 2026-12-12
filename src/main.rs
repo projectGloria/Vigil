@@ -1,5 +1,7 @@
 //! Vigil — Lightweight CLI/TUI idle-watcher and channel points auto-claimer for Twitch & Kick.
 
+#![windows_subsystem = "windows"]
+
 mod auth;
 mod avatars;
 mod config;
@@ -125,6 +127,28 @@ enum ChannelsAction {
 }
 
 fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            tray::attach_parent_console();
+            err.exit();
+        }
+    };
+    match &cli.command {
+        None => {}
+        Some(Commands::Watch {
+            tui, no_tui, tray, ..
+        }) => {
+            if (*tui || *no_tui) && !tray {
+                tray::attach_parent_console();
+                if !tray::has_console() {
+                    tray::allocate_console();
+                }
+            }
+        }
+        Some(_) => tray::attach_parent_console(),
+    }
+
     let filter = EnvFilter::try_from_env("VIGIL_LOG").unwrap_or_else(|_| EnvFilter::new("warn"));
     if let Some(log_path) = config::data_dir().map(|d| {
         let _ = std::fs::create_dir_all(&d);
@@ -141,7 +165,6 @@ fn main() -> ExitCode {
     auth::global().load_all();
     config::load_options();
 
-    let cli = Cli::parse();
     let result = match cli.command {
         None => gui::run_gui(WatchOptions {
             no_tui: false,
@@ -191,6 +214,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
+            tracing::error!("{err}");
             eprintln!("Error: {err}");
             ExitCode::FAILURE
         }

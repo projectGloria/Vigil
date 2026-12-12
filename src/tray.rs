@@ -8,7 +8,10 @@ use std::sync::{OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::Console::{CTRL_CLOSE_EVENT, GetConsoleWindow, SetConsoleCtrlHandler};
+use windows::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AllocConsole, AttachConsole, CTRL_CLOSE_EVENT, GetConsoleWindow,
+    SetConsoleCtrlHandler,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
@@ -37,6 +40,16 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 static EXPLICIT_QUIT: AtomicBool = AtomicBool::new(false);
 static HANDED_OFF: AtomicBool = AtomicBool::new(false);
 static RELAUNCH_ARGS: OnceLock<Vec<String>> = OnceLock::new();
+
+pub fn attach_parent_console() {
+    // SAFETY: The special process ID requests the parent process's console.
+    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
+pub fn allocate_console() {
+    // SAFETY: AllocConsole only affects the calling process.
+    let _ = unsafe { AllocConsole() };
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayAction {

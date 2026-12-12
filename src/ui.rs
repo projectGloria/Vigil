@@ -107,6 +107,8 @@ impl WatchOptions {
         let mut args = Vec::new();
         if self.no_tui {
             args.push("--no-tui".to_owned());
+        } else {
+            args.push("--tui".to_owned());
         }
         if let Some(list) = self.twitch_override.as_ref() {
             args.push("--twitch".to_owned());
