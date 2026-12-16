@@ -40,7 +40,7 @@ pub struct ChannelContext {
 }
 
 /// Maintains a zero-bandwidth authenticated HLS playlist session on `usher.ttvnw.net`
-/// + `HEAD` pings on the lowest-bitrate/audio-only `.ts` segment so Twitch's backend
+/// and `HEAD` pings on the lowest-bitrate/audio-only `.ts` segment so Twitch's backend
 /// recognizes active media playback for watch time & channel points.
 struct HlsPresence {
     channel: String,
@@ -129,23 +129,32 @@ pub async fn run_watch(
     debug!(channel = %channel_login, %spade_url, "resolved Twitch spade URL");
 
     let mut hls = HlsPresence::new(channel_login.clone(), auth_token.clone(), device_id.clone());
+    let mut auth_token = auth_token;
     let mut last_balance: Option<u32> = None;
     let mut last_reported_balance: Option<u32> = None;
     let mut last_heartbeat: Option<Instant> = None;
     let mut active_sent = false;
+    let mut consecutive_errors: u32 = 0;
     let mut offline_polls: u8 = 0;
     let mut last_claimed_id: Option<String> = None;
     let mut failed_claim_id: Option<String> = None;
 
     loop {
+        if let Some(fresh_token) = auth::global().cookie_value(Platform::Twitch, "auth-token")
+            && fresh_token != auth_token
+        {
+            auth_token = fresh_token;
+            hls.auth_token = auth_token.clone();
+        }
         let ch = channel_login.clone();
         let tok = auth_token.clone();
         let ctx_res = tokio::task::spawn_blocking(move || fetch_channel_points_context(&ch, &tok))
             .await
             .unwrap_or_else(|err| Err(format!("task failed: {err}")));
 
-        match ctx_res {
+        let sleep_dur = match ctx_res {
             Ok(ctx) => {
+                consecutive_errors = 0;
                 if !active_sent {
                     active_sent = true;
                     let _ = outbox.send(WatchEvent::Health {
@@ -286,6 +295,8 @@ pub async fn run_watch(
                         offline_polls = 0;
                     }
                 }
+
+                POLL_INTERVAL
             }
             Err(err) => {
                 debug!(channel = %channel_login, %err, "Twitch poll failed");
@@ -298,17 +309,32 @@ pub async fn run_watch(
                     });
                     return WatchStopReason::AuthError;
                 }
-                active_sent = false;
-                let _ = outbox.send(WatchEvent::Health {
-                    platform: Platform::Twitch,
-                    channel: channel_login.clone(),
-                    health: WatchHealth::Reconnecting,
-                    detail: Some(err),
-                });
+                consecutive_errors = consecutive_errors.saturating_add(1);
+                // Absorb a single transient error while active and retry quickly instead of
+                // dropping to Reconnecting for a full 30s poll interval.
+                if !active_sent || consecutive_errors >= 2 {
+                    active_sent = false;
+                    let _ = outbox.send(WatchEvent::Health {
+                        platform: Platform::Twitch,
+                        channel: channel_login.clone(),
+                        health: WatchHealth::Reconnecting,
+                        detail: Some(err),
+                    });
+                }
+                error_retry_delay(consecutive_errors)
             }
-        }
+        };
 
-        tokio::time::sleep(POLL_INTERVAL).await;
+        tokio::time::sleep(sleep_dur).await;
+    }
+}
+
+fn error_retry_delay(consecutive_errors: u32) -> Duration {
+    match consecutive_errors {
+        0 | 1 => Duration::from_secs(3),
+        2 => Duration::from_secs(5),
+        3 => Duration::from_secs(10),
+        _ => Duration::from_secs(15),
     }
 }
 
@@ -370,8 +396,7 @@ pub fn pick_lowest_variant_url(master_m3u8: &str) -> Option<String> {
     master_m3u8
         .lines()
         .map(str::trim)
-        .filter(|line| line.starts_with("https://"))
-        .last()
+        .rfind(|line| line.starts_with("https://"))
         .map(str::to_owned)
 }
 
@@ -379,8 +404,7 @@ pub fn pick_latest_segment_url(variant_m3u8: &str) -> Option<String> {
     variant_m3u8
         .lines()
         .map(str::trim)
-        .filter(|line| line.starts_with("https://"))
-        .last()
+        .rfind(|line| line.starts_with("https://"))
         .map(str::to_owned)
 }
 
@@ -738,7 +762,9 @@ mod tests {
                 }
             }
         });
-        let ctx = parse_channel_points_context(&json).expect("should parse");
+        let Some(ctx) = parse_channel_points_context(&json) else {
+            panic!("should parse Twitch GQL context");
+        };
         assert_eq!(
             ctx,
             ChannelContext {
@@ -773,5 +799,14 @@ https://video-weaver.example/audio_only.m3u8
             pick_lowest_variant_url(m3u8).as_deref(),
             Some("https://video-weaver.example/audio_only.m3u8")
         );
+    }
+
+    #[test]
+    fn escalates_and_caps_error_retry_delay() {
+        assert_eq!(error_retry_delay(1), Duration::from_secs(3));
+        assert_eq!(error_retry_delay(2), Duration::from_secs(5));
+        assert_eq!(error_retry_delay(3), Duration::from_secs(10));
+        assert_eq!(error_retry_delay(4), Duration::from_secs(15));
+        assert_eq!(error_retry_delay(99), Duration::from_secs(15));
     }
 }

@@ -51,6 +51,33 @@ pub fn allocate_console() {
     let _ = unsafe { AllocConsole() };
 }
 
+/// Opts the Vigil process out of Windows 11 EcoQoS / background power throttling
+/// and timer-resolution throttling so watchers never stall when hidden in the tray.
+pub fn disable_background_power_throttling() {
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+    };
+
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0,
+    };
+    // SAFETY: `GetCurrentProcess` returns the current process pseudo-handle and `state`
+    // is a valid `PROCESS_POWER_THROTTLING_STATE` with matching byte size.
+    unsafe {
+        let _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            std::ptr::from_ref(&state).cast(),
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayAction {
     Show,
@@ -59,8 +86,25 @@ pub enum TrayAction {
 
 struct TrayThreadState {
     tx: mpsc::Sender<TrayAction>,
+    wake_target: Option<(isize, u32)>,
     nid: RefCell<NOTIFYICONDATAW>,
     pending_tip: RefCell<Option<String>>,
+}
+
+impl TrayThreadState {
+    fn emit(&self, action: TrayAction) {
+        let _ = self.tx.send(action);
+        if let Some((target_hwnd, wake_msg)) = self.wake_target
+            && target_hwnd != 0
+            && wake_msg != 0
+        {
+            let hwnd = HWND(target_hwnd as *mut std::ffi::c_void);
+            // SAFETY: Posting the caller-registered custom wake message to its window.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), wake_msg, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -133,15 +177,24 @@ pub struct TrayIcon {
 
 impl TrayIcon {
     pub fn start(initial_tip: &str) -> Result<Self, String> {
+        Self::start_with_wake(initial_tip, None, 0)
+    }
+
+    pub fn start_with_wake(
+        initial_tip: &str,
+        wake_hwnd: Option<isize>,
+        wake_msg: u32,
+    ) -> Result<Self, String> {
         let (action_tx, action_rx) = mpsc::channel();
         let (tip_tx, tip_rx) = mpsc::channel::<String>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<isize, String>>();
         let tip = initial_tip.to_owned();
+        let wake_target = wake_hwnd.map(|h| (h, wake_msg));
 
         let thread = thread::Builder::new()
             .name("vigil-tray".into())
             .spawn(move || {
-                run_tray_thread(&tip, action_tx, tip_rx, ready_tx);
+                run_tray_thread(&tip, action_tx, wake_target, tip_rx, ready_tx);
             })
             .map_err(|err| format!("could not spawn tray thread: {err}"))?;
 
@@ -170,6 +223,14 @@ impl TrayIcon {
 
     pub fn try_recv(&self) -> Option<TrayAction> {
         self.rx.try_recv().ok()
+    }
+
+    pub fn drain_actions(&self) -> Vec<TrayAction> {
+        let mut out = Vec::new();
+        while let Ok(action) = self.rx.try_recv() {
+            out.push(action);
+        }
+        out
     }
 }
 
@@ -217,6 +278,7 @@ pub fn show_console() {
 fn run_tray_thread(
     initial_tip: &str,
     action_tx: mpsc::Sender<TrayAction>,
+    wake_target: Option<(isize, u32)>,
     tip_rx: mpsc::Receiver<String>,
     ready_tx: mpsc::Sender<Result<isize, String>>,
 ) {
@@ -262,11 +324,11 @@ fn run_tray_thread(
         }
     };
 
-    // SAFETY: Resource ID 1 is the icon embedded in the executable by build.rs.
+    // SAFETY: Resource ID 1 (`MAKEINTRESOURCEW(1)`) is the icon embedded by build.rs.
     let icon = unsafe {
         LoadIconW(
             Some(hinstance.into()),
-            windows::core::PCWSTR(1 as *const u16),
+            windows::core::PCWSTR(std::ptr::without_provenance(1)),
         )
     }
     .unwrap_or_default();
@@ -296,6 +358,7 @@ fn run_tray_thread(
     TRAY_STATE.with(|slot| {
         *slot.borrow_mut() = Some(TrayThreadState {
             tx: action_tx,
+            wake_target,
             nid: RefCell::new(nid),
             pending_tip: RefCell::new(None),
         });
@@ -382,7 +445,7 @@ unsafe extern "system" fn tray_wnd_proc(
                 WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
                     TRAY_STATE.with(|slot| {
                         if let Some(st) = slot.borrow().as_ref() {
-                            let _ = st.tx.send(TrayAction::Show);
+                            st.emit(TrayAction::Show);
                         }
                     });
                 }
@@ -413,9 +476,9 @@ unsafe extern "system" fn tray_wnd_proc(
             TRAY_STATE.with(|slot| {
                 if let Some(st) = slot.borrow().as_ref() {
                     if cmd == MENU_SHOW {
-                        let _ = st.tx.send(TrayAction::Show);
+                        st.emit(TrayAction::Show);
                     } else if cmd == MENU_QUIT {
-                        let _ = st.tx.send(TrayAction::Quit);
+                        st.emit(TrayAction::Quit);
                     }
                 }
             });

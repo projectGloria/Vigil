@@ -14,7 +14,10 @@ use webview2_com::{
     CoTaskMemPWSTR, CoTaskMemRef, CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, WebMessageReceivedEventHandler,
 };
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    COLORREF, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT,
+    POINT, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -23,20 +26,22 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, GetSystemMetricsForDpi,
     SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-    GetMessageW, HTCAPTION, IDC_ARROW, IsZoomed, KillTimer, LoadCursorW, LoadIconW, MINMAXINFO,
-    MSG, NCCALCSIZE_PARAMS, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-    SWP_FRAMECHANGED, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos,
-    ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
-    WM_NCLBUTTONDOWN, WM_SIZE, WM_TIMER, WNDCLASSW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
-    WS_THICKFRAME,
+    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW,
+    GetClientRect, GetMessageW, HTCAPTION, IDC_ARROW, IsIconic, IsZoomed, KillTimer, LoadCursorW,
+    LoadIconW, MINMAXINFO, MSG, NCCALCSIZE_PARAMS, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+    PostMessageW, PostQuitMessage, RegisterClassW, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+    SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED,
+    SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+    WM_NCLBUTTONDOWN, WM_POWERBROADCAST, WM_SIZE, WM_TIMER, WNDCLASSW, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 use windows_core::Interface as WvInterface;
@@ -51,9 +56,13 @@ use crate::ui::{AppState, WatchOptions};
 use crate::watchers::WatcherManager;
 
 const MAIN_CLASS: PCWSTR = w!("VigilMainWindow");
+const SINGLE_INSTANCE_MUTEX: PCWSTR = w!("Local\\VigilDesktopGuiSingleInstance");
+const WM_SHOW_MAIN: u32 = WM_APP + 10;
+const WM_TRAY_ACTION: u32 = WM_APP + 11;
 const TICK_TIMER_ID: usize = 1;
 const TICK_INTERVAL_MS: u32 = 250;
 const STATE_PUSH_INTERVAL: Duration = Duration::from_secs(1);
+const POWER_RESUME_DEBOUNCE: Duration = Duration::from_secs(5);
 
 const WINDOW_WIDTH_DIP: i32 = 1120;
 const WINDOW_HEIGHT_DIP: i32 = 740;
@@ -62,6 +71,48 @@ const MIN_HEIGHT_DIP: i32 = 540;
 
 const INDEX_HTML: &str = include_str!("index.html");
 const VIGIL_ICON: &[u8] = include_bytes!("../../Vigil.ico");
+
+struct SingleInstanceGuard(HANDLE);
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid mutex handle owned by this guard.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// Ensures only one desktop GUI instance runs at a time so multiple Vigil processes
+/// do not compete over Twitch/Kick sessions or the shared WebView2 profile.
+/// If another instance is already running, wakes its window and returns `None`.
+fn acquire_gui_single_instance() -> Option<SingleInstanceGuard> {
+    // SAFETY: Standard named mutex creation in the local user session namespace.
+    let Ok(handle) = (unsafe { CreateMutexW(None, false, SINGLE_INSTANCE_MUTEX) }) else {
+        return Some(SingleInstanceGuard(HANDLE::default()));
+    };
+    // SAFETY: `GetLastError` immediately follows `CreateMutexW` on this thread.
+    let already_exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    if already_exists {
+        // SAFETY: `MAIN_CLASS` is a valid null-terminated UTF-16 class name.
+        if let Ok(existing) = unsafe { FindWindowW(MAIN_CLASS, None) }
+            && !existing.0.is_null()
+        {
+            // SAFETY: Posting our custom show message to the existing Vigil GUI window.
+            unsafe {
+                let _ = PostMessageW(Some(existing), WM_SHOW_MAIN, WPARAM(0), LPARAM(0));
+            }
+        }
+        // SAFETY: Closing the duplicate mutex handle before exiting.
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        return None;
+    }
+    Some(SingleInstanceGuard(handle))
+}
 
 struct GuiState {
     hwnd: HWND,
@@ -72,6 +123,7 @@ struct GuiState {
     explicit_quit: Cell<bool>,
     dirty: Cell<bool>,
     last_push: Cell<Instant>,
+    last_power_resume: Cell<Option<Instant>>,
 }
 
 thread_local! {
@@ -80,6 +132,12 @@ thread_local! {
 
 /// Launches the native Windows WebView2 desktop GUI and runs the watch loop until exit.
 pub fn run_gui(opts: WatchOptions) -> Result<(), String> {
+    let Some(_instance_guard) = acquire_gui_single_instance() else {
+        return Ok(());
+    };
+
+    tray::disable_background_power_throttling();
+
     // SAFETY: Standard per-monitor DPI awareness setup before any window creation.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -120,20 +178,6 @@ fn run_gui_inner(opts: WatchOptions) -> Result<(), String> {
 
     let cfg = config::current_options();
     let start_hidden = opts.start_in_tray || cfg.start_in_tray;
-    if cfg.tray_enabled || start_hidden {
-        if let Ok(icon) = TrayIcon::start(&app.tray_tooltip()) {
-            app.tray = Some(icon);
-        } else if start_hidden {
-            app.push_log(
-                "Warning: could not start system tray; showing window instead.",
-                false,
-            );
-        }
-    }
-
-    if start_hidden && app.tray.is_some() {
-        app.in_tray = true;
-    }
 
     app.push_log(
         "Vigil started. Edit twitch.txt / kick.txt anytime — auto-reloads live.",
@@ -150,11 +194,11 @@ fn run_gui_inner(opts: WatchOptions) -> Result<(), String> {
     // SAFETY: `CreateSolidBrush` creates a valid GDI brush handle.
     let bg_brush = unsafe { CreateSolidBrush(COLORREF(0x0013_0F0D)) };
 
-    // SAFETY: Resource ID 1 is the icon embedded in the executable by build.rs.
+    // SAFETY: Resource ID 1 (`MAKEINTRESOURCEW(1)`) is the icon embedded by build.rs.
     let icon = unsafe {
         LoadIconW(
             Some(hinstance.into()),
-            windows::core::PCWSTR(1 as *const u16),
+            windows::core::PCWSTR(std::ptr::without_provenance(1)),
         )
     }
     .unwrap_or_default();
@@ -194,6 +238,23 @@ fn run_gui_inner(opts: WatchOptions) -> Result<(), String> {
     enable_dark_titlebar(hwnd);
     center_window(hwnd);
 
+    if cfg.tray_enabled || start_hidden {
+        if let Ok(icon) =
+            TrayIcon::start_with_wake(&app.tray_tooltip(), Some(hwnd.0 as isize), WM_TRAY_ACTION)
+        {
+            app.tray = Some(icon);
+        } else if start_hidden {
+            app.push_log(
+                "Warning: could not start system tray; showing window instead.",
+                false,
+            );
+        }
+    }
+
+    if start_hidden && app.tray.is_some() {
+        app.in_tray = true;
+    }
+
     let show_on_start = !app.in_tray;
     if show_on_start {
         // SAFETY: `hwnd` is a valid window handle we just created.
@@ -217,6 +278,7 @@ fn run_gui_inner(opts: WatchOptions) -> Result<(), String> {
         explicit_quit: Cell::new(false),
         dirty: Cell::new(true),
         last_push: Cell::new(Instant::now()),
+        last_power_resume: Cell::new(None),
     });
 
     GUI_STATE.with(|slot| {
@@ -582,11 +644,53 @@ fn push_toast(state: &GuiState, level: &str, message: impl AsRef<str>) {
     );
 }
 
+fn show_main_window(state: &GuiState) {
+    state.app.borrow_mut().in_tray = false;
+    push_state_to_js(state);
+    // SAFETY: `state.hwnd` is valid on this UI thread.
+    unsafe {
+        let _ = ShowWindow(state.hwnd, SW_SHOW);
+        if IsIconic(state.hwnd).as_bool() {
+            let _ = ShowWindow(state.hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(state.hwnd);
+    }
+}
+
+/// Drains all pending tray icon actions; returns `true` if Quit was requested.
+fn process_tray_actions(state: &GuiState) -> bool {
+    let actions = {
+        let app = state.app.borrow();
+        app.tray
+            .as_ref()
+            .map(TrayIcon::drain_actions)
+            .unwrap_or_default()
+    };
+    let mut should_show = false;
+    for action in actions {
+        match action {
+            TrayAction::Show => should_show = true,
+            TrayAction::Quit => {
+                state.explicit_quit.set(true);
+                // SAFETY: `state.hwnd` is valid on this UI thread.
+                unsafe {
+                    let _ = DestroyWindow(state.hwnd);
+                }
+                return true;
+            }
+        }
+    }
+    if should_show {
+        show_main_window(state);
+    }
+    false
+}
+
 fn handle_tick(state: &GuiState) {
     let events = state.watchers.drain_events();
     let had_events = !events.is_empty();
 
-    let tray_action = {
+    {
         let mut app = state.app.borrow_mut();
         for ev in events {
             app.apply_event(ev, false);
@@ -600,35 +704,14 @@ fn handle_tick(state: &GuiState) {
         if app.logs.len() != prev_logs {
             state.dirty.set(true);
         }
-
-        app.tray.as_ref().and_then(TrayIcon::try_recv)
-    };
+    }
 
     if had_events {
         state.dirty.set(true);
     }
 
-    if let Some(action) = tray_action {
-        match action {
-            TrayAction::Show => {
-                state.app.borrow_mut().in_tray = false;
-                // SAFETY: `state.hwnd` is valid on this UI thread.
-                unsafe {
-                    let _ = ShowWindow(state.hwnd, SW_SHOW);
-                    let _ = ShowWindow(state.hwnd, SW_RESTORE);
-                    let _ = SetForegroundWindow(state.hwnd);
-                }
-                state.dirty.set(true);
-            }
-            TrayAction::Quit => {
-                state.explicit_quit.set(true);
-                // SAFETY: `state.hwnd` is valid on this UI thread.
-                unsafe {
-                    let _ = DestroyWindow(state.hwnd);
-                }
-                return;
-            }
-        }
+    if process_tray_actions(state) {
+        return;
     }
 
     let in_tray = state.app.borrow().in_tray;
@@ -780,7 +863,11 @@ fn handle_web_message(state: &GuiState, raw: &str) {
         "hide_to_tray" => {
             let mut app = state.app.borrow_mut();
             if app.tray.is_none() {
-                match TrayIcon::start(&app.tray_tooltip()) {
+                match TrayIcon::start_with_wake(
+                    &app.tray_tooltip(),
+                    Some(state.hwnd.0 as isize),
+                    WM_TRAY_ACTION,
+                ) {
                     Ok(icon) => app.tray = Some(icon),
                     Err(err) => {
                         drop(app);
@@ -998,7 +1085,11 @@ fn handle_web_message(state: &GuiState, raw: &str) {
                         app.push_log("Saved options.cfg", false);
                         if tc {
                             if saved.tray_enabled && app.tray.is_none() {
-                                if let Ok(icon) = TrayIcon::start(&app.tray_tooltip()) {
+                                if let Ok(icon) = TrayIcon::start_with_wake(
+                                    &app.tray_tooltip(),
+                                    Some(state.hwnd.0 as isize),
+                                    WM_TRAY_ACTION,
+                                ) {
                                     app.tray = Some(icon);
                                 }
                             } else if !saved.tray_enabled && !app.in_tray {
@@ -1155,6 +1246,42 @@ unsafe extern "system" fn main_wnd_proc(
                 }
             }
             LRESULT(0)
+        }
+        WM_SHOW_MAIN => {
+            let state = GUI_STATE.with(|slot| slot.borrow().clone());
+            if let Some(state) = state {
+                show_main_window(&state);
+            }
+            LRESULT(0)
+        }
+        WM_TRAY_ACTION => {
+            let state = GUI_STATE.with(|slot| slot.borrow().clone());
+            if let Some(state) = state {
+                process_tray_actions(&state);
+            }
+            LRESULT(0)
+        }
+        WM_POWERBROADCAST => {
+            let event = wparam.0 as u32;
+            if event == PBT_APMRESUMEAUTOMATIC || event == PBT_APMRESUMESUSPEND {
+                let state = GUI_STATE.with(|slot| slot.borrow().clone());
+                if let Some(state) = state {
+                    let should_recover = state
+                        .last_power_resume
+                        .get()
+                        .is_none_or(|t| t.elapsed() >= POWER_RESUME_DEBOUNCE);
+                    if should_recover {
+                        state.last_power_resume.set(Some(Instant::now()));
+                        state.app.borrow_mut().push_log(
+                            "System resumed from sleep — refreshing watcher connections.",
+                            false,
+                        );
+                        state.watchers.rescan_all();
+                        state.dirty.set(true);
+                    }
+                }
+            }
+            LRESULT(1)
         }
         WM_CLOSE => {
             let state = GUI_STATE.with(|slot| slot.borrow().clone());

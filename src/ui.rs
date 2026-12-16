@@ -485,6 +485,7 @@ impl AppState {
 }
 
 pub fn run_watch(opts: WatchOptions) -> Result<(), String> {
+    tray::disable_background_power_throttling();
     let storage = Storage::open().ok();
     let mut state = AppState::new(&opts, storage);
     let mut watchers =

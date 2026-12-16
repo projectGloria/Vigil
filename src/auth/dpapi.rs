@@ -85,12 +85,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn roundtrip_encrypt_decrypt() {
+    fn roundtrip_encrypt_decrypt() -> Result<(), String> {
         let secret = br#"{"platform":"twitch","token":"super_secret_123"}"#;
-        let encrypted = protect(secret).expect("DPAPI protect should succeed");
+        let encrypted = protect(secret)?;
         assert_ne!(encrypted.as_slice(), secret);
-        let decrypted = unprotect(&encrypted).expect("DPAPI unprotect should succeed");
+        let decrypted = unprotect(&encrypted)?;
         assert_eq!(decrypted.as_slice(), secret);
+        Ok(())
     }
 
     #[test]
