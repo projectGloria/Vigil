@@ -70,11 +70,16 @@ pub enum WatchEvent {
         channel: String,
         balance: u32,
     },
-    Claimed {
+    Category {
         platform: Platform,
         channel: String,
-        amount: Option<u32>,
-        total_balance: Option<u32>,
+        game: Option<String>,
+        cover: Option<String>,
+    },
+    Bonus {
+        channel: String,
+        id: Option<String>,
+        balance: u32,
     },
     Heartbeat {
         platform: Platform,

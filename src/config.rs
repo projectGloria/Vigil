@@ -22,6 +22,9 @@ pub struct VigilOptions {
     pub offline_retry_min_secs: u64,
     pub offline_retry_max_secs: u64,
     pub auto_claim_bonus: bool,
+    pub twitch_drops: bool,
+    pub auto_claim_drops: bool,
+    pub kick_drops: bool,
     pub enable_twitch: bool,
     pub enable_kick: bool,
     pub tray_enabled: bool,
@@ -42,6 +45,9 @@ impl Default for VigilOptions {
             offline_retry_min_secs: 150,
             offline_retry_max_secs: 210,
             auto_claim_bonus: true,
+            twitch_drops: false,
+            auto_claim_drops: false,
+            kick_drops: false,
             enable_twitch: true,
             enable_kick: true,
             tray_enabled: true,
@@ -118,6 +124,21 @@ impl VigilOptions {
                 "offline_retry_max_secs" => {
                     if let Ok(n) = val.parse::<u64>() {
                         opts.offline_retry_max_secs = n.max(10);
+                    }
+                }
+                "twitch_drops" => {
+                    if let Some(b) = parse_bool(val) {
+                        opts.twitch_drops = b;
+                    }
+                }
+                "auto_claim_drops" => {
+                    if let Some(b) = parse_bool(val) {
+                        opts.auto_claim_drops = b;
+                    }
+                }
+                "kick_drops" => {
+                    if let Some(b) = parse_bool(val) {
+                        opts.kick_drops = b;
                     }
                 }
                 "auto_claim_bonus" => {
@@ -197,6 +218,11 @@ impl VigilOptions {
              # --- Auto-Claim & Platforms ---\n\
              # Automatically claim Twitch Channel Points bonus chests.\n\
              auto_claim_bonus = {}\n\
+             # GUI only. Play Twitch muted in WebView2 for Drops (uses video bandwidth).\n\
+             twitch_drops = {}\n\
+             auto_claim_drops = {}\n\
+             # GUI only. Monitor Kick Rewards without video playback.\n\
+             kick_drops = {}\n\
              enable_twitch = {}\n\
              enable_kick = {}\n\
              \n\
@@ -217,6 +243,9 @@ impl VigilOptions {
             self.offline_retry_min_secs,
             self.offline_retry_max_secs,
             self.auto_claim_bonus,
+            self.twitch_drops,
+            self.auto_claim_drops,
+            self.kick_drops,
             self.enable_twitch,
             self.enable_kick,
             self.tray_enabled,
@@ -519,6 +548,20 @@ shroud
             parse_channels_text(input),
             vec!["shroud", "summit1g", "tarik"]
         );
+    }
+
+    #[test]
+    fn twitch_drops_requires_opt_in() {
+        assert!(!VigilOptions::parse("").auto_claim_drops);
+        let auto = VigilOptions::parse("auto_claim_drops = yes");
+        assert!(VigilOptions::parse(&auto.to_cfg_text()).auto_claim_drops);
+        assert!(!VigilOptions::parse("").kick_drops);
+        let kick = VigilOptions::parse("kick_drops = true");
+        assert!(VigilOptions::parse(&kick.to_cfg_text()).kick_drops);
+        assert!(!kick.twitch_drops);
+        assert!(!VigilOptions::parse("").twitch_drops);
+        let enabled = VigilOptions::parse("twitch_drops = yes");
+        assert!(VigilOptions::parse(&enabled.to_cfg_text()).twitch_drops);
     }
 
     #[test]

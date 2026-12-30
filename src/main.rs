@@ -200,7 +200,7 @@ fn main() -> ExitCode {
                 kick_file,
             };
             if tui || no_tui {
-                ui::run_watch(opts)
+                gui::run_console(opts)
             } else {
                 gui::run_gui(opts)
             }

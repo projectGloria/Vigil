@@ -31,6 +31,8 @@ const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const RECONNECT_MAX_BACKOFF_SECS: u64 = 15;
 
 struct KickChannelMeta {
+    game: Option<String>,
+    cover: Option<String>,
     channel_id: u64,
     livestream_id: Option<u64>,
 }
@@ -190,10 +192,19 @@ fn spawn_aux_poller(
                     }
                 }
 
-                if stop_when_offline && last_live_check.elapsed() >= LIVE_CHECK_INTERVAL {
+                if last_live_check.elapsed() >= LIVE_CHECK_INTERVAL {
                     last_live_check = Instant::now();
                     let creds = load_kick_auth();
                     if let Ok(meta) = fetch_channel_meta(&slug, &creds.cookie, &creds.bearer) {
+                        let _ = outbox.send(WatchEvent::Category {
+                            platform: Platform::Kick,
+                            channel: slug.clone(),
+                            game: meta.game,
+                            cover: meta.cover,
+                        });
+                        if !stop_when_offline {
+                            continue;
+                        }
                         match meta.livestream_id {
                             Some(id) => livestream_id.store(id, Ordering::Relaxed),
                             None => {
@@ -250,6 +261,12 @@ fn run_ws_loop(
     if stop_when_offline && meta.livestream_id.is_none() {
         return WatchStopReason::Offline;
     }
+    let _ = outbox.send(WatchEvent::Category {
+        platform: Platform::Kick,
+        channel: slug.into(),
+        game: meta.game,
+        cover: meta.cover,
+    });
     let channel_id = meta.channel_id;
     let livestream_id = Arc::new(AtomicU64::new(meta.livestream_id.unwrap_or(0)));
     let went_offline = Arc::new(AtomicBool::new(false));
@@ -567,7 +584,15 @@ fn fetch_channel_meta(slug: &str, cookie: &str, bearer: &str) -> Result<KickChan
         .and_then(Value::as_u64)
         .ok_or_else(|| "missing channel id in Kick response".to_owned())?;
     let livestream_id = val.pointer("/livestream/id").and_then(Value::as_u64);
+    let category = val
+        .pointer("/livestream/categories/0")
+        .unwrap_or(&val["recent_categories"][0]);
     Ok(KickChannelMeta {
+        game: category["name"].as_str().map(str::to_owned),
+        cover: category["banner"]["url"]
+            .as_str()
+            .or_else(|| category["banner"].as_str())
+            .map(str::to_owned),
         channel_id,
         livestream_id,
     })
@@ -624,9 +649,9 @@ fn fetch_viewer_token(cookie: &str, bearer: &str, ua: &str) -> Result<String, To
             parse_viewer_token(&text)
                 .ok_or_else(|| TokenError::Transient("missing token in JSON".into()))
         }
-        Ok((status @ (401 | 403), _)) => Err(TokenError::Auth(format!(
-            "HTTP {status} from viewer token"
-        ))),
+        Ok((status @ (401 | 403), _)) => {
+            Err(TokenError::Auth(format!("HTTP {status} from viewer token")))
+        }
         Ok((status, _)) => Err(TokenError::Transient(format!("HTTP {status}"))),
         Err(_) => Err(TokenError::Transient(ureq_err)),
     }

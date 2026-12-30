@@ -1,5 +1,9 @@
 //! Native Windows Desktop GUI for Vigil powered by WebView2.
 
+mod console;
+mod drops;
+pub use console::run_console;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -32,6 +36,7 @@ use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW,
     GetClientRect, GetMessageW, HTCAPTION, IDC_ARROW, IsIconic, IsZoomed, KillTimer, LoadCursorW,
@@ -39,7 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, PostQuitMessage, RegisterClassW, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
     SM_CYSIZEFRAME, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED,
     SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-    TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+    TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_NCCALCSIZE,
     WM_NCLBUTTONDOWN, WM_POWERBROADCAST, WM_SIZE, WM_TIMER, WNDCLASSW, WS_MAXIMIZEBOX,
     WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
@@ -66,8 +71,15 @@ const POWER_RESUME_DEBOUNCE: Duration = Duration::from_secs(5);
 
 const WINDOW_WIDTH_DIP: i32 = 1120;
 const WINDOW_HEIGHT_DIP: i32 = 740;
-const MIN_WIDTH_DIP: i32 = 780;
-const MIN_HEIGHT_DIP: i32 = 540;
+const MIN_WIDTH_DIP: i32 = 560;
+const MIN_HEIGHT_DIP: i32 = 370;
+
+fn minimum_track_size(dpi: i32) -> POINT {
+    POINT {
+        x: (MIN_WIDTH_DIP * dpi + 95) / 96,
+        y: (MIN_HEIGHT_DIP * dpi + 95) / 96,
+    }
+}
 
 const INDEX_HTML: &str = include_str!("index.html");
 const VIGIL_ICON: &[u8] = include_bytes!("../../Vigil.ico");
@@ -118,6 +130,8 @@ struct GuiState {
     hwnd: HWND,
     app: RefCell<AppState>,
     watchers: WatcherManager,
+    drops: RefCell<drops::Player>,
+    inventories: std::collections::HashMap<Platform, RefCell<drops::Inventory>>,
     controller: RefCell<Option<ICoreWebView2Controller>>,
     webview: RefCell<Option<ICoreWebView2>>,
     explicit_quit: Cell<bool>,
@@ -147,7 +161,9 @@ pub fn run_gui(opts: WatchOptions) -> Result<(), String> {
     let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let com_initialized = hr.is_ok();
 
+    crate::watchers::twitch::set_desktop_player_available(true);
     let result = run_gui_inner(opts);
+    crate::watchers::twitch::set_desktop_player_available(false);
 
     GUI_STATE.with(|slot| {
         *slot.borrow_mut() = None;
@@ -273,6 +289,11 @@ fn run_gui_inner(opts: WatchOptions) -> Result<(), String> {
         hwnd,
         app: RefCell::new(app),
         watchers,
+        drops: RefCell::default(),
+        inventories: Platform::ALL
+            .into_iter()
+            .map(|p| (p, RefCell::default()))
+            .collect(),
         controller: RefCell::new(None),
         webview: RefCell::new(None),
         explicit_quit: Cell::new(false),
@@ -537,6 +558,17 @@ fn push_state_to_js(state: &GuiState) {
         } else {
             None
         };
+        let profile = username
+            .as_deref()
+            .map(|name| {
+                let login = if platform == Platform::Twitch {
+                    store.cookie_value(platform, "login")
+                } else {
+                    None
+                };
+                crate::avatars::profile(platform, login.as_deref().unwrap_or(name))
+            })
+            .unwrap_or_default();
         let login_pending = app.pending_logins.contains_key(&platform);
         let enabled = app.last_options.is_platform_enabled(platform);
 
@@ -554,10 +586,14 @@ fn push_state_to_js(state: &GuiState) {
         platforms_obj.insert(
             platform.slug().to_owned(),
             json!({
+                "inventory":state.inventories[&platform].borrow().status(),
+                "game":slot.game,"cover":slot.cover,
                 "avatars": Value::Object(avatars_map),
                 "enabled": enabled,
                 "signedIn": signed_in,
                 "username": username,
+                "displayName": profile.display_name,
+                "profileImage": profile.image,
                 "loginPending": login_pending,
                 "channel": slot.channel,
                 "health": slot.health.label(),
@@ -586,6 +622,9 @@ fn push_state_to_js(state: &GuiState) {
         "offline_retry_min_secs": opts.offline_retry_min_secs,
         "offline_retry_max_secs": opts.offline_retry_max_secs,
         "auto_claim_bonus": opts.auto_claim_bonus,
+        "auto_claim_drops": opts.auto_claim_drops,
+        "kick_drops": opts.kick_drops,
+        "twitch_drops": opts.twitch_drops,
         "enable_twitch": opts.enable_twitch,
         "enable_kick": opts.enable_kick,
         "tray_enabled": opts.tray_enabled,
@@ -599,6 +638,8 @@ fn push_state_to_js(state: &GuiState) {
             "platforms": Value::Object(platforms_obj),
             "logs": logs,
             "options": options_json,
+            "claim": state.drops.borrow().status(&app),
+            "playback": state.drops.borrow().playback(),
             "maximized": unsafe_is_zoomed(state.hwnd),
         }
     });
@@ -693,6 +734,14 @@ fn handle_tick(state: &GuiState) {
     {
         let mut app = state.app.borrow_mut();
         for ev in events {
+            if let crate::watchers::WatchEvent::Balance {
+                platform, balance, ..
+            } = &ev
+            {
+                state.inventories[platform]
+                    .borrow_mut()
+                    .on_balance(app.slots[platform].balance, *balance);
+            }
             app.apply_event(ev, false);
         }
         let prev_logs = app.logs.len();
@@ -714,6 +763,29 @@ fn handle_tick(state: &GuiState) {
         return;
     }
 
+    state
+        .drops
+        .borrow_mut()
+        .sync(state.hwnd, &mut state.app.borrow_mut(), true, false);
+    for platform in Platform::ALL {
+        let app = state.app.borrow();
+        let opts = &app.last_options;
+        let mut inv = state.inventories[&platform].borrow_mut();
+        if app.pending_logins.contains_key(&platform) || !auth::global().is_signed_in(platform) {
+            *inv = drops::Inventory::default();
+        } else {
+            inv.tick(
+                state.hwnd,
+                platform,
+                if platform == Platform::Twitch {
+                    opts.twitch_drops
+                } else {
+                    opts.kick_drops
+                },
+                opts.auto_claim_drops,
+            );
+        }
+    }
     let in_tray = state.app.borrow().in_tray;
     if !in_tray && (state.dirty.get() || state.last_push.get().elapsed() >= STATE_PUSH_INTERVAL) {
         push_state_to_js(state);
@@ -783,6 +855,14 @@ fn handle_window_command(state: &GuiState, cmd: &str, msg: &Value) -> bool {
     true
 }
 
+fn twitch_channel_url(channel: &str) -> Option<String> {
+    (!channel.is_empty()
+        && channel
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    .then(|| format!("https://www.twitch.tv/{channel}"))
+}
+
 fn handle_web_message(state: &GuiState, raw: &str) {
     let Ok(msg) = serde_json::from_str::<Value>(raw) else {
         return;
@@ -798,6 +878,12 @@ fn handle_web_message(state: &GuiState, raw: &str) {
         "init" => {
             push_state_to_js(state);
             push_stats_to_js(state);
+            if let Some(path) = config::data_dir()
+                && let Ok(raw) = std::fs::read(path.join("navigation.json"))
+                && let Ok(data) = serde_json::from_slice::<Value>(&raw)
+            {
+                post_json(state, &json!({"type":"navigation","data":data}));
+            }
         }
         "rescan" => {
             state
@@ -806,6 +892,83 @@ fn handle_web_message(state: &GuiState, raw: &str) {
                 .push_log("Re-scanning priority channel lists...", false);
             state.watchers.rescan_all();
             push_state_to_js(state);
+        }
+        "navigation" => {
+            if let Some(path) = config::data_dir()
+                && let Some(platform) = parse_platform_field(&msg)
+            {
+                let data = json!({"platform":platform.slug(),"collapsed":msg["collapsed"]==true});
+                if let Err(err) = std::fs::write(path.join("navigation.json"), data.to_string()) {
+                    push_toast(state, "error", err.to_string());
+                }
+            }
+        }
+        "claim_drop" => {
+            if let Some(platform) = parse_platform_field(&msg)
+                && auth::global().is_signed_in(platform)
+                && !state.app.borrow().pending_logins.contains_key(&platform)
+            {
+                state.inventories[&platform].borrow_mut().claim(
+                    state.hwnd,
+                    platform,
+                    &msg["reward"],
+                );
+                push_state_to_js(state);
+            }
+        }
+        "refresh_inventory" => {
+            if let Some(platform) = parse_platform_field(&msg)
+                && auth::global().is_signed_in(platform)
+            {
+                state.inventories[&platform]
+                    .borrow_mut()
+                    .refresh(state.hwnd, platform);
+                push_state_to_js(state);
+            }
+        }
+        "open_stream" => {
+            let Some(platform) = parse_platform_field(&msg) else {
+                return;
+            };
+            let url = {
+                let app = state.app.borrow();
+                let ch = &app.slots[&platform].channel;
+                match platform {
+                    Platform::Kick
+                        if !ch.is_empty()
+                            && ch
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) =>
+                    {
+                        format!("https://kick.com/{ch}")
+                    }
+                    Platform::Twitch => {
+                        let Some(url) = twitch_channel_url(ch) else {
+                            return;
+                        };
+                        url
+                    }
+                    _ => return,
+                }
+            };
+            // SAFETY: The UI owns the window and the validated URL lives through the call.
+            let result = unsafe {
+                ShellExecuteW(
+                    Some(state.hwnd),
+                    w!("open"),
+                    &HSTRING::from(url),
+                    None,
+                    None,
+                    SW_SHOW,
+                )
+            };
+            if result.0 as isize <= 32 {
+                push_toast(
+                    state,
+                    "error",
+                    "Could not open the page in your default browser.",
+                );
+            }
         }
         "watch_toggle" => {
             let Some(platform) = parse_platform_field(&msg) else {
@@ -855,7 +1018,9 @@ fn handle_web_message(state: &GuiState, raw: &str) {
                 } else {
                     "Started all watchers."
                 };
-                app.push_log(action, false);
+                for platform in Platform::ALL {
+                    app.push_log(format!("[{platform}] {action}"), false);
+                }
             }
             state.watchers.set_paused_all(paused);
             push_state_to_js(state);
@@ -916,6 +1081,10 @@ fn handle_web_message(state: &GuiState, raw: &str) {
             let Some(platform) = parse_platform_field(&msg) else {
                 return;
             };
+            *state.inventories[&platform].borrow_mut() = drops::Inventory::default();
+            if platform == Platform::Twitch {
+                *state.drops.borrow_mut() = drops::Player::default();
+            }
             match auth::global().sign_out(platform) {
                 Ok(()) => {
                     state
@@ -1174,6 +1343,9 @@ fn parse_options_json(
         offline_delay_max_secs: get_u64("offline_delay_max_secs", fallback.offline_delay_max_secs),
         offline_retry_min_secs: get_u64("offline_retry_min_secs", fallback.offline_retry_min_secs),
         offline_retry_max_secs: get_u64("offline_retry_max_secs", fallback.offline_retry_max_secs),
+        auto_claim_drops: get_bool("auto_claim_drops", fallback.auto_claim_drops),
+        kick_drops: get_bool("kick_drops", fallback.kick_drops),
+        twitch_drops: get_bool("twitch_drops", fallback.twitch_drops),
         auto_claim_bonus: get_bool("auto_claim_bonus", fallback.auto_claim_bonus),
         enable_twitch: get_bool("enable_twitch", fallback.enable_twitch),
         enable_kick: get_bool("enable_kick", fallback.enable_kick),
@@ -1215,6 +1387,10 @@ unsafe extern "system" fn main_wnd_proc(
             // SAFETY: Standard default window procedure forwarding.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
+        // Keep the last real viewport while minimized so responsive panels retain their state.
+        WM_SIZE if wparam.0 == windows::Win32::UI::WindowsAndMessaging::SIZE_MINIMIZED as usize => {
+            LRESULT(0)
+        }
         WM_SIZE => {
             let state = GUI_STATE.with(|slot| slot.borrow().clone());
             if let Some(state) = state {
@@ -1225,16 +1401,29 @@ unsafe extern "system" fn main_wnd_proc(
             }
             LRESULT(0)
         }
+        WM_DPICHANGED if lparam.0 != 0 => {
+            // SAFETY: Windows supplies a suggested RECT for this window during WM_DPICHANGED.
+            unsafe {
+                let r = *(lparam.0 as *const RECT);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOZORDER,
+                );
+            }
+            LRESULT(0)
+        }
         WM_GETMINMAXINFO => {
             if lparam.0 != 0 {
                 // SAFETY: `GetDpiForWindow` returns the DPI for `hwnd`.
                 let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
                 // SAFETY: Win32 passes a valid `MINMAXINFO*` in `lparam` for `WM_GETMINMAXINFO`.
                 let mmi = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
-                mmi.ptMinTrackSize = POINT {
-                    x: (MIN_WIDTH_DIP * dpi) / 96,
-                    y: (MIN_HEIGHT_DIP * dpi) / 96,
-                };
+                mmi.ptMinTrackSize = minimum_track_size(dpi);
             }
             LRESULT(0)
         }
@@ -1311,6 +1500,10 @@ unsafe extern "system" fn main_wnd_proc(
             }
             let state = GUI_STATE.with(|slot| slot.borrow().clone());
             if let Some(state) = state {
+                state.drops.borrow_mut().stop();
+                for inv in state.inventories.values() {
+                    *inv.borrow_mut() = drops::Inventory::default();
+                }
                 *state.webview.borrow_mut() = None;
                 *state.controller.borrow_mut() = None;
             }
@@ -1320,5 +1513,78 @@ unsafe extern "system" fn main_wnd_proc(
         }
         // SAFETY: Standard default window procedure forwarding.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::twitch_channel_url;
+
+    #[test]
+    fn minimum_size_tracks_windows_scaling() {
+        for (dpi, width, height) in [(96, 560, 370), (120, 700, 463), (144, 840, 555)] {
+            let size = super::minimum_track_size(dpi);
+            assert_eq!((size.x, size.y), (width, height));
+        }
+    }
+
+    // Run explicitly on an interactive Windows desktop. This briefly shows a test window.
+    #[test]
+    #[ignore = "requires an interactive Windows desktop"]
+    fn native_resize_maximize_restore() -> windows::core::Result<()> {
+        use super::*;
+        // SAFETY: The test owns the window on this thread and uses no GUI_STATE or WebView.
+        unsafe {
+            let class = w!("VigilWindowSizingTest");
+            let instance = GetModuleHandleW(None)?;
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(main_wnd_proc),
+                hInstance: instance.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&wc), 0);
+            let hwnd = CreateWindowExW(
+                Default::default(),
+                class,
+                w!("Vigil sizing test"),
+                WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU,
+                0,
+                0,
+                1120,
+                740,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )?;
+            let dpi = GetDpiForWindow(hwnd).max(96) as i32;
+            let min = minimum_track_size(dpi);
+            let mut rect = RECT::default();
+            SetWindowPos(hwnd, None, 0, 0, min.x, min.y, SWP_NOZORDER)?;
+            GetClientRect(hwnd, &mut rect)?;
+            assert_eq!((rect.right, rect.bottom), (min.x, min.y));
+            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+            assert!(unsafe_is_zoomed(hwnd));
+            GetClientRect(hwnd, &mut rect)?;
+            assert!(rect.right >= min.x && rect.bottom >= min.y);
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            assert!(!unsafe_is_zoomed(hwnd));
+            GetClientRect(hwnd, &mut rect)?;
+            DestroyWindow(hwnd)?;
+            assert_eq!((rect.right, rect.bottom), (min.x, min.y));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn twitch_browser_link_only_accepts_channel_names() {
+        assert_eq!(
+            twitch_channel_url("live_123").as_deref(),
+            Some("https://www.twitch.tv/live_123")
+        );
+        for invalid in ["", "../settings", "name?x", "https://example.org", "a\0b"] {
+            assert!(twitch_channel_url(invalid).is_none());
+        }
     }
 }

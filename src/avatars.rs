@@ -1,4 +1,4 @@
-//! Background-fetched, in-memory cache of channel profile picture URLs.
+//! Shared in-memory cache of public channel and account profiles.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -12,10 +12,15 @@ use crate::platform::Platform;
 
 const TWITCH_WEB_CLIENT_ID: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
+pub struct Profile {
+    pub display_name: Option<String>,
+    pub image: Option<String>,
+}
+
 enum Entry {
     Pending,
-    Ready(Option<String>),
+    Ready(Profile),
 }
 
 fn cache() -> &'static Mutex<HashMap<String, Entry>> {
@@ -29,15 +34,19 @@ fn key(platform: Platform, channel: &str) -> String {
 
 /// Returns the cached avatar URL (if known) and kicks off a background fetch on first request.
 pub fn get_or_request(platform: Platform, channel: &str) -> Option<String> {
+    profile(platform, channel).image
+}
+
+pub fn profile(platform: Platform, channel: &str) -> Profile {
     if channel.is_empty() {
-        return None;
+        return Profile::default();
     }
     let k = key(platform, channel);
     {
         let mut map = cache().lock();
         match map.get(&k) {
-            Some(Entry::Ready(url)) => return url.clone(),
-            Some(Entry::Pending) => return None,
+            Some(Entry::Ready(profile)) => return profile.clone(),
+            Some(Entry::Pending) => return Profile::default(),
             None => {
                 map.insert(k.clone(), Entry::Pending);
             }
@@ -47,27 +56,27 @@ pub fn get_or_request(platform: Platform, channel: &str) -> Option<String> {
     let spawned = thread::Builder::new()
         .name("vigil-avatar".into())
         .spawn(move || {
-            let url = fetch(platform, &ch).ok().flatten();
-            cache().lock().insert(k, Entry::Ready(url));
+            let profile = fetch(platform, &ch).unwrap_or_default();
+            cache().lock().insert(k, Entry::Ready(profile));
         });
     if spawned.is_err() {
         cache()
             .lock()
-            .insert(key(platform, channel), Entry::Ready(None));
+            .insert(key(platform, channel), Entry::Ready(Profile::default()));
     }
-    None
+    Profile::default()
 }
 
-fn fetch(platform: Platform, channel: &str) -> Result<Option<String>, String> {
+fn fetch(platform: Platform, channel: &str) -> Result<Profile, String> {
     match platform {
         Platform::Twitch => fetch_twitch(channel),
         Platform::Kick => fetch_kick(channel),
     }
 }
 
-fn fetch_twitch(channel: &str) -> Result<Option<String>, String> {
+fn fetch_twitch(channel: &str) -> Result<Profile, String> {
     let body = json!({
-        "query": "query($login:String!){user(login:$login){profileImageURL(width:150)}}",
+        "query": "query($login:String!){user(login:$login){displayName profileImageURL(width:150)}}",
         "variables": { "login": channel },
     });
     let resp = http::post_json(
@@ -75,19 +84,26 @@ fn fetch_twitch(channel: &str) -> Result<Option<String>, String> {
         &body,
         &[("Client-Id", TWITCH_WEB_CLIENT_ID)],
     )?;
-    Ok(resp
-        .pointer("/data/user/profileImageURL")
-        .and_then(Value::as_str)
-        .map(str::to_owned))
+    let user = &resp["data"]["user"];
+    Ok(Profile {
+        display_name: user["displayName"].as_str().map(str::to_owned),
+        image: user["profileImageURL"].as_str().map(str::to_owned),
+    })
 }
 
-fn fetch_kick(channel: &str) -> Result<Option<String>, String> {
+fn fetch_kick(channel: &str) -> Result<Profile, String> {
     let url = format!("https://kick.com/api/v2/channels/{channel}");
     let bytes = http::get_bytes_with_fallback(&url, &[("Accept", "application/json")])?;
     let val: Value = serde_json::from_slice(&bytes).map_err(|err| format!("Kick JSON: {err}"))?;
-    Ok(val
-        .pointer("/user/profile_pic")
-        .or_else(|| val.get("profile_pic"))
-        .and_then(Value::as_str)
-        .map(str::to_owned))
+    Ok(Profile {
+        display_name: val
+            .pointer("/user/username")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        image: val
+            .pointer("/user/profile_pic")
+            .or_else(|| val.get("profile_pic"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
 }

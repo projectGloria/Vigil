@@ -107,13 +107,15 @@
 
   /* Sidebar */
   .sidebar {
-    width: 220px;
+    width: 200px;
+    transition: width .2s ease;
+    overflow: hidden;
     flex-shrink: 0;
     background: var(--sidebar);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    padding: 18px 12px 14px;
+    padding: 10px;
   }
 
   .nav {
@@ -156,14 +158,6 @@
     height: 17px;
     flex-shrink: 0;
     opacity: 0.85;
-  }
-
-  .sidebar-footer {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border);
   }
 
   /* Main content */
@@ -308,6 +302,35 @@
     padding: 18px;
   }
 
+  .drop-item {
+    display: flex; align-items: center; gap: 14px; padding: 12px;
+    background: var(--elevated); border-radius: var(--radius-sm);
+  }
+  .drop-art {
+    position: relative; display: grid; place-items: center; width: 76px; height: 76px;
+    flex: none; overflow: hidden; border-radius: 6px; color: #bf94ff;
+    background: radial-gradient(ellipse at center, #36255a, #100e1a);
+  }
+  .drop-art img { position: absolute; width: 100%; height: 100%; object-fit: contain; background: inherit; }
+  .drop-info { flex: 1; min-width: 0; }
+  .drop-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .drop-name { font-weight: 600; font-size: 14px; margin: 2px 0 10px; }
+  .drop-meta, .drops-empty { font-size: 12px; color: #adb5c9; }
+  .drop-meta .btn.claim-drop {
+    height:28px; padding:0 10px; gap:6px; font-size:12px;
+    color:var(--brand); background:var(--soft); border-color:color-mix(in srgb,var(--brand) 48%,transparent);
+  }
+  .drop-meta .claim-drop:hover:not(:disabled), .drop-meta .claim-drop:focus-visible {
+    border-color:var(--brand); background:color-mix(in srgb,var(--brand) 21%,var(--card));
+  }
+  .drop-info:has(.claim-drop) .drop-name {margin-bottom:7px}
+  .drop-meta:has(.claim-drop) {margin-top:0}
+  .drop-meta { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top: 5px; font-variant-numeric: tabular-nums; }
+  .drop-meta span {text-wrap:balance}
+  .drop-claimed {display:inline-flex;align-items:center;gap:4px;font-weight:600}
+  .drop-meta strong { color: var(--text); }
+  .drop-bar { display: block; width: 100%; height: 7px; border: 0; appearance: none; }
+  .drop-bar::-webkit-progress-bar { background: #383c4b; border-radius: 8px; overflow: hidden; }
   .platform-card {
     position: relative;
     overflow: hidden;
@@ -350,15 +373,6 @@
   .platform-dot.twitch { background: var(--twitch); }
   .platform-dot.kick { background: var(--kick); }
 
-  .account-pill {
-    font-size: 12px;
-    color: var(--muted);
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    padding: 3px 9px;
-    border-radius: 999px;
-  }
-
   .status-pill {
     display: inline-flex;
     align-items: center;
@@ -378,10 +392,6 @@
 
   .status-active { color: var(--green); background: var(--green-soft); }
   .status-active .dot { animation: pulse 1.8s infinite; }
-  .status-connecting { color: var(--cyan); background: var(--cyan-soft); }
-  .status-waiting { color: var(--blue); background: var(--blue-soft); }
-  .status-reconnecting { color: var(--amber); background: var(--amber-soft); }
-  .status-error { color: var(--red); background: var(--red-soft); }
   .status-idle { color: var(--muted); background: var(--elevated); }
 
   @keyframes pulse {
@@ -389,42 +399,15 @@
     50% { opacity: 0.45; transform: scale(0.85); }
   }
 
-  .channel-hero {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
-  }
-
-  .channel-name {
-    font-size: 21px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .channel-detail {
-    font-size: 12px;
-    color: var(--muted);
-    margin-top: 2px;
-    min-height: 17px;
-  }
-
-  .metrics {
+  .identities, .metrics {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: minmax(0,1.1fr) minmax(0,1.1fr) minmax(0,1fr);
+    gap: clamp(8px,1.6cqw,20px);
+    align-items: center;
   }
 
-  .metric {
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 9px 10px;
-  }
+  .profile { text-align: left; border-radius: var(--radius-sm); }
+  .profile:hover .identity strong { color: var(--brand); }
 
   .metric-label {
     font-size: 11px;
@@ -438,7 +421,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .metric-val.earned {
+  .earned {
+    font-size: .85em;
+    margin-left: .3em;
     color: var(--green);
   }
 
@@ -470,57 +455,8 @@
     height: 100%;
     object-fit: cover;
   }
-  .hero-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 
   /* Log panel */
-  .log-card {
-    display: flex;
-    flex-direction: column;
-    height: 310px;
-    min-width: 0;
-  }
-  .log-grid { margin-top: 16px; }
-  .log-title { display: flex; align-items: center; gap: 8px; }
-
-  .log-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-  }
-
-  .log-title {
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .segmented {
-    display: inline-flex;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 2px;
-    gap: 2px;
-  }
-
-  .seg-btn {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 5px 11px;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-
-  .seg-btn.active {
-    background: var(--elevated);
-    color: var(--text);
-  }
-
   .log-body {
     flex: 1;
     overflow-y: auto;
@@ -539,9 +475,6 @@
     word-break: break-word;
   }
 
-  .log-line .ts { color: var(--dim); }
-  .log-line .tag-twitch { color: #b580ff; font-weight: 600; }
-  .log-line .tag-kick { color: var(--kick); font-weight: 600; }
 
   /* Channels page */
   .toolbar {
@@ -618,6 +551,7 @@
   }
 
   .ch-slug {
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     font-weight: 600;
     font-size: 14px;
   }
@@ -632,6 +566,7 @@
   }
 
   .channel-actions {
+    flex:none;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -892,8 +827,117 @@
   ::-webkit-scrollbar-thumb { background: #282e3e; border-radius: 999px; }
   ::-webkit-scrollbar-thumb:hover { background: #363e52; }
 
-  @media (max-width: 860px) {
-    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .sidebar .nav-btn { padding:9px; height:40px; overflow:hidden; }
+  .nav-btn svg {width:20px;height:20px;opacity:1}
+  .nav-btn[data-view=twitch], #view-twitch { --brand:#ba91ff; --soft:var(--twitch-soft); --bar:#a76aff }
+  .nav-btn[data-view=kick], #view-kick { --brand:#72ec51; --soft:var(--kick-soft); --bar:#57df38 }
+  .nav-btn[data-view=twitch] svg,.nav-btn[data-view=kick] svg {color:var(--brand)}
+  .nav-btn.active[data-view=twitch],.nav-btn.active[data-view=kick] {background:var(--soft);color:var(--brand);border-color:transparent}
+  .tools {margin-top:auto;display:flex;gap:5px}
+  .tools .nav-btn {justify-content:center}
+  body.collapsed .sidebar {width:60px}
+  body.collapsed .tools {flex-direction:column}
+  body.collapsed .nav-btn span {display:none}
+  body.collapsed #collapse svg {transform:rotate(180deg)}
+  #actions {position:fixed;inset:34px 136px auto auto;padding:6px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 32px #0007}
+  #actions button {display:block;width:100%;text-align:left;background:transparent;border:0;padding:9px 18px;color:var(--text);cursor:pointer;border-radius:5px}
+  #actions button:hover {background:var(--hover)}
+  button {font:inherit}
+  .main {container-type:inline-size;min-width:0;padding:clamp(10px,2.5vh,28px) clamp(12px,2.6vw,46px)}
+  .view {max-width:1300px}
+  .service.active {display:flex;flex-direction:column;gap:clamp(9px,1.9vh,24px);height:100%;--size:clamp(46px,min(8cqw,9vh),86px)}
+  .row {display:flex;align-items:center;gap:12px;min-width:0}
+  .hero {display:grid;gap:clamp(10px,2vh,22px);padding:clamp(12px,2.6vh,28px);background:linear-gradient(110deg,var(--soft),transparent 70%),var(--card)}
+  .hero .avatar,.drop-art {width:var(--size);height:var(--size)}
+  .cover {width:calc(.75 * var(--size))}
+  .cover img {object-fit:cover}
+  .drop-art {background:#10121a;color:var(--brand);font-size:22px}
+  .ellipsis,.identity {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .identity strong,.identity small {display:block;overflow:hidden;text-overflow:ellipsis}
+  .identity strong {font-size:clamp(16px,2.4cqw,26px);letter-spacing:-.02em}
+  .identity small {display:block;color:#acb4c8;font-size:12px}
+  .category strong,.profile strong {font-size:clamp(14px,2cqw,21px)}
+  .metric-val {font-size:clamp(15px,2.2cqw,22px);overflow:hidden;text-overflow:ellipsis}
+  .hero .btn[aria-pressed=true]::after {content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+  .hero .btn[aria-pressed=true] {color:var(--brand);border-color:var(--brand);background:var(--soft)}
+  .stream {margin-left:auto}
+  .claim {font-size:12px;white-space:nowrap}
+  .claim[hidden] {display:none}
+  .claim::before {content:'●';margin-right:5px}
+  .claim.ok,.log-line.ok,.drop-claimed {color:#62dc99}
+  .claim.busy {color:#bf94ff}
+  .warn,.log-line.warn {color:#f7be60}
+  .error,.log-line.error {color:#ff8585}
+  .log-line.points {color:var(--brand)}
+  .log-line .ts {color:#929db5;margin-right:12px}
+  .log-body {background:var(--card);flex:none;height:clamp(106px,19vh,280px);overflow-wrap:anywhere}
+  .plain {background:none;border:none;color:inherit;cursor:pointer}
+  .activity {display:grid;gap:6px}
+  .activity .plain {margin-right:auto;font-weight:600}
+  .rewards {display:flex;flex-direction:column;min-height:112px;flex:1}
+  .reward-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));overflow-y:auto;align-content:start;gap:9px;min-height:0}
+  .drop-item {background:var(--card);border:1px solid var(--border);min-width:0}
+  .drop-bar::-webkit-progress-value {background:var(--bar)}
+  .hint {color:var(--muted);font-size:12px}
+  .reward-grid .hint {grid-column:1/-1;padding:12px;border:1px dashed var(--border);border-radius:8px}
+  .page-header,.laterna-card,.acct-body,.setting-row {flex-wrap:wrap}
+  .setting-row>div:first-child {flex:1;min-width:180px}
+  .acct-user,.kpi-val,td {overflow-wrap:anywhere}
+  td span {max-width:100%}
+  table {table-layout:fixed}
+  th:first-child {width:44%}
+  @container (max-width:890px) {
+    .grid-2 {grid-template-columns:1fr}
+    .hero .btn {padding:6px 10px}
+    .card:not(.hero) {padding:12px}
+    .card.table-wrap {padding:0}
+    td,th {padding:9px}
+  }
+  @media(max-width:849px) {
+    .sidebar {width:60px;transition:none}
+    .tools {flex-direction:column}
+    .nav-btn span,#collapse {display:none}
+  }
+  @media(max-width:649px) {
+    .reward-grid {grid-template-columns:1fr}
+  }
+  @container (max-width:600px) {
+    .full {display:none}
+    .hero .avatar {width:min(var(--size),38px);height:min(var(--size),38px)}
+    .identity strong,.category strong,.profile strong {font-size:14px}
+    .identity small {font-size:11px}
+    .channel-item {gap:6px;padding:8px}
+    .channel-left {gap:6px}
+    .live-badge {font-size:10px;padding:2px 4px}
+    .row {gap:7px}
+    .claim {font-size:11px}
+    .hero .btn,.rewards .btn {font-size:12px;padding:5px 9px}
+    .drop-name {font-size:13px}
+    .metric-val {font-size:14px}
+    .kpi-row .kpi-val {font-size:15px}
+    .grid-3 {gap:6px}
+    .page-header .btn {padding:6px 9px;font-size:12px}
+  }
+  @media(max-height:600px) {
+    .main {padding-block:7px}
+    .service.active {gap:7px;--size:42px}
+    .hero {gap:7px;padding:10px 14px}
+    .drop-item {padding:7px 10px}
+    .drop-name {margin:0 0 4px}
+    .drop-meta {margin-top:2px}
+    .rewards {min-height:70px}
+    .hero .btn,.row .btn {padding-block:4px}
+    .metric-val {font-size:15px}
+  }
+  @media(max-height:440px) {
+    .service.active {gap:5px;--size:34px}
+    .hero {gap:4px;padding:6px 10px}
+    .identity strong {font-size:14px}
+    .identity small,.metric-label {font-size:11px;margin:0}
+    .row .btn {padding-block:3px}
+    .tools {gap:2px}
+    .sidebar .nav-btn {height:36px}
+    .activity {padding-bottom:4px}
   }
 </style>
 </head>
@@ -904,6 +948,11 @@
     Vigil
   </div>
   <div class="win-controls">
+    <button class="win-btn" popovertarget="actions" title="Watching and tray controls">•••</button>
+    <div id="actions" popover>
+      <button id="btn-toggle-all">Stop all</button><button id="btn-rescan">Rescan all</button>
+      <button id="btn-tray">Minimize to tray</button><button id="quit">Quit Vigil</button>
+    </div>
     <button class="win-btn" id="win-min" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></button>
     <button class="win-btn" id="win-max" title="Maximize"><svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" fill="none"/></svg></button>
     <button class="win-btn close" id="win-close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" fill="none"/></svg></button>
@@ -916,70 +965,71 @@
 <div class="app">
   <aside class="sidebar">
     <nav class="nav">
-      <button class="nav-btn active" data-view="dashboard">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-        Dashboard
+      <button class="nav-btn" id="collapse" title="Toggle sidebar">
+        <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M12 6l-6 6 6 6m6-12-6 6 6 6"/></svg>
       </button>
-      <button class="nav-btn" data-view="channels">
+      <button class="nav-btn" data-view="twitch" title="Twitch">
+        <svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M3 1h20v14l-6 6h-5l-4 3v-3H2V5zm3 2v14h4v3l3-3h4l4-4V3zm5 3h2v6h-2zm5 0h2v6h-2z"/></svg><span>Twitch</span>
+      </button>
+      <button class="nav-btn" data-view="kick" title="Kick">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 2h7v5h3V4h3V2h7v7h-3v3h-3v2h3v3h3v5h-7v-2h-3v-3H9v5H2z"/></svg><span>Kick</span>
+      </button>
+      <div class="tools">
+      <button class="nav-btn" data-view="channels" title="Channels" aria-label="Channels">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-        Channels
       </button>
-      <button class="nav-btn" data-view="accounts">
+      <button class="nav-btn" data-view="accounts" title="Accounts" aria-label="Accounts">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        Accounts
       </button>
-      <button class="nav-btn" data-view="stats">
+      <button class="nav-btn" data-view="stats" title="Stats" aria-label="Stats">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        Stats
       </button>
-      <button class="nav-btn" data-view="settings">
+      <button class="nav-btn" data-view="settings" title="Settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
-        Settings
       </button>
+      </div>
     </nav>
-
-    <div class="sidebar-footer">
-      <button class="btn btn-danger btn-sm btn-full" id="btn-sidebar-toggle-all">Stop All</button>
-      <button class="btn btn-sm btn-full" id="btn-rescan">Re-scan All</button>
-      <button class="btn btn-sm btn-full" id="btn-tray">Minimize to Tray</button>
-    </div>
   </aside>
 
   <main class="main">
-    <!-- Dashboard View -->
-    <section class="view active" id="view-dashboard">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Dashboard</h1>
-          <p class="page-sub">Live Twitch &amp; Kick watcher status and channel points auto-claim</p>
+    <template id="service">
+      <div class="hero card">
+        <div class="identities">
+          <div class="row streamer"></div>
+          <div class="row category"></div>
+          <button class="row plain profile" title="Manage accounts"></button>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-danger" id="btn-toggle-all">Stop All</button>
-          <button class="btn" id="btn-dash-rescan">Re-scan Channels</button>
+        <div class="metrics">
+          <div class="metric">
+            <div class="metric-label">Balance</div>
+            <div class="metric-val"><span class="balance"></span><span class="earned" title="Earned this session"></span></div>
+          </div>
+          <div class="metric"><div class="metric-label">Watch time</div><div class="metric-val duration"></div></div>
+          <div class="metric"><div class="metric-label">Queue</div><div class="metric-val queue"></div></div>
+        </div>
+        <div class="row">
+          <button class="btn watch"></button>
+          <button class="btn mode">Drops<span class="full">Mode</span></button>
+          <span class="claim"></span>
+          <button class="btn stream" title="Open stream"><span class="full">Open stream</span> ↗</button>
         </div>
       </div>
-
-      <div class="grid-2" id="platform-cards"></div>
-
-      <div class="grid-2 log-grid">
-        <div class="card log-card">
-          <div class="log-header">
-            <div class="log-title"><span class="platform-dot twitch"></span> Twitch Log</div>
-            <button class="btn btn-sm" data-clear-log="twitch">Clear</button>
-          </div>
-          <div class="log-body" id="log-body-twitch"></div>
+      <section class="rewards" aria-label="Drops">
+        <div class="reward-grid"></div>
+      </section>
+      <section class="activity">
+        <div class="row">
+          <button class="plain"></button>
+          <small class="hint ellipsis" role="status"></small>
+          <button class="btn btn-sm refresh" title="Refresh Drops" aria-label="Refresh Drops">↻</button>
+          <button class="btn btn-sm clear">Clear</button>
         </div>
-        <div class="card log-card">
-          <div class="log-header">
-            <div class="log-title"><span class="platform-dot kick"></span> Kick Log</div>
-            <button class="btn btn-sm" data-clear-log="kick">Clear</button>
-          </div>
-          <div class="log-body" id="log-body-kick"></div>
-        </div>
-      </div>
-    </section>
+        <div class="log-body"></div>
+      </section>
+    </template>
+    <section class="view service" id="view-twitch"></section>
+    <section class="view service" id="view-kick"></section>
 
-    <!-- Channels View -->
     <section class="view" id="view-channels">
       <div class="page-header">
         <div>
@@ -1046,7 +1096,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">Lifetime Stats</h1>
-          <p class="page-sub">Total channel points earned and watch time recorded in SQLite.</p>
+          <p class="page-sub">Channel points earned and local watcher time. Twitch tracks Drops progress separately.</p>
         </div>
         <button class="btn" id="btn-refresh-stats">Refresh</button>
       </div>
@@ -1056,12 +1106,12 @@
           <div class="platform-tag stats-head"><span class="platform-dot twitch"></span>Twitch</div>
           <div class="grid-3 kpi-row">
             <div class="kpi-card"><div class="kpi-label">Points Earned</div><div class="kpi-val" id="kpi-points-twitch">0</div></div>
-            <div class="kpi-card"><div class="kpi-label">Watch Time</div><div class="kpi-val" id="kpi-time-twitch">0s</div></div>
+            <div class="kpi-card"><div class="kpi-label">Watcher Time</div><div class="kpi-val" id="kpi-time-twitch">0s</div></div>
             <div class="kpi-card"><div class="kpi-label">Channels</div><div class="kpi-val" id="kpi-channels-twitch">0</div></div>
           </div>
           <div class="card table-wrap">
             <table>
-              <thead><tr><th>Channel</th><th class="num">Points</th><th class="num">Watch Time</th></tr></thead>
+              <thead><tr><th>Channel</th><th class="num">Points</th><th class="num">Watcher Time</th></tr></thead>
               <tbody id="stats-tbody-twitch"></tbody>
             </table>
           </div>
@@ -1112,6 +1162,21 @@
             <div class="setting-desc">Watch Kick channels in priority order</div>
           </div>
           <label class="switch"><input type="checkbox" id="opt-enable_kick"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Twitch Drops Mode</div>
+            <div class="setting-desc">Play the current Twitch stream muted in the background, even in the tray. Uses video data at the lowest available quality when possible. Choose a Drops-enabled channel.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="opt-twitch_drops"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div><div class="setting-label">Kick Drops Mode</div><div class="setting-desc">Check Kick Rewards without playing video.</div></div>
+          <label class="switch"><input type="checkbox" id="opt-kick_drops"><span class="slider"></span></label>
+        </div>
+        <div class="setting-row">
+          <div><div class="setting-label">Auto Claim Drops</div><div class="setting-desc">Claim ready Twitch and Kick rewards after a random 15–60 second delay while Drops Mode is on.</div></div>
+          <label class="switch"><input type="checkbox" id="opt-auto_claim_drops" aria-label="Auto Claim Drops"><span class="slider"></span></label>
         </div>
         <div class="setting-row">
           <div>
@@ -1221,9 +1286,7 @@
 
   let appState = null;
   let statsRows = [];
-  let activeView = "dashboard";
-  let activeChannelPlatform = "twitch"; // legacy
-  let logFilter = "all";
+  let activeView;
   let settingsDirty = false;
   let dragIndex = null;
   let statsRetries = 0;
@@ -1254,18 +1317,6 @@
     return `${s}s`;
   };
 
-  const healthClass = (h) => {
-    switch (h) {
-      case "Active": return "status-active";
-      case "Connecting":
-      case "Scanning": return "status-connecting";
-      case "Waiting": return "status-waiting";
-      case "Reconnecting": return "status-reconnecting";
-      case "Auth Error": return "status-error";
-      default: return "status-idle";
-    }
-  };
-
   const toast = (message, level = "info") => {
     const wrap = document.getElementById("toast-wrap");
     const el = document.createElement("div");
@@ -1275,22 +1326,34 @@
     setTimeout(() => el.remove(), 3400);
   };
 
-  // Navigation
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeView = btn.dataset.view;
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${activeView}`));
-      if (activeView === "stats") {
-        send({ cmd: "stats_refresh" });
-      }
-      if (activeView === "settings" && appState) {
-        settingsDirty = false;
-        populateSettings(appState.options);
-      }
-    });
-  });
-
+  const byId = id => document.getElementById(id);
+  const compact = matchMedia("(max-height: 635px), (max-width: 649px)");
+  let lastService = "twitch";
+  const saveNavigation = () => send({cmd:"navigation", platform:lastService, collapsed:document.body.classList.contains("collapsed")});
+  function navigate(view, save = true) {
+    if (!byId("view-" + view)) return;
+    activeView = view;
+    document.querySelectorAll(".nav-btn[data-view]").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
+    document.querySelector(".main").scrollTop = 0;
+    if (view === "stats") send({cmd:"stats_refresh"});
+    if (view === "settings" && appState) {
+      settingsDirty = false;
+      populateSettings(appState.options);
+    }
+    if (services[view]) {
+      lastService = view;
+      if (save) saveNavigation();
+      renderService();
+    }
+  }
+  document.querySelectorAll("[data-view]").forEach(btn => btn.onclick = () => navigate(btn.dataset.view));
+  byId("collapse").onclick = () => {
+    document.body.classList.toggle("collapsed");
+    saveNavigation();
+  };
+  byId("actions").onclick = () => byId("actions").hidePopover();
+  byId("quit").onclick = () => send({cmd:"quit"});
   // Frameless window controls
   document.getElementById("win-min").addEventListener("click", () => send({ cmd: "window_min" }));
   document.getElementById("win-max").addEventListener("click", () => send({ cmd: "window_max" }));
@@ -1316,17 +1379,11 @@
     send({ cmd: "watch_toggle_all", paused: !allPaused });
   };
   document.getElementById("btn-toggle-all").addEventListener("click", toggleAllWatching);
-  document.getElementById("btn-sidebar-toggle-all").addEventListener("click", toggleAllWatching);
   document.getElementById("btn-rescan").addEventListener("click", () => send({ cmd: "rescan" }));
-  document.getElementById("btn-dash-rescan").addEventListener("click", () => send({ cmd: "rescan" }));
   document.getElementById("btn-tray").addEventListener("click", () => send({ cmd: "hide_to_tray" }));
-  document.querySelectorAll("[data-clear-log]").forEach((btn) => {
-    btn.addEventListener("click", () => send({ cmd: "logs_clear", platform: btn.dataset.clearLog }));
-  });
   document.getElementById("btn-import-laterna").addEventListener("click", () => send({ cmd: "auth_import_laterna" }));
   document.getElementById("btn-refresh-stats").addEventListener("click", () => send({ cmd: "stats_refresh" }));
 
-  // Log filter (removed: logs are separate per platform)
 
   // Channel add / open file (one card per platform)
   document.querySelectorAll("[data-open-file]").forEach((btn) => {
@@ -1354,6 +1411,9 @@
     const options = {
       enable_twitch: document.getElementById("opt-enable_twitch").checked,
       enable_kick: document.getElementById("opt-enable_kick").checked,
+      auto_claim_drops: byId("opt-auto_claim_drops").checked,
+      kick_drops: byId("opt-kick_drops").checked,
+      twitch_drops: document.getElementById("opt-twitch_drops").checked,
       auto_claim_bonus: document.getElementById("opt-auto_claim_bonus").checked,
       random_channel_switch: document.getElementById("opt-random_channel_switch").checked,
       rotate_min_minutes: Number(document.getElementById("opt-rotate_min_minutes").value || 45),
@@ -1381,106 +1441,172 @@
     send({ cmd: "options_open_file" });
   });
 
-  function renderDashboard() {
-    if (!appState) return;
-    const allPaused = Boolean(appState.platforms.twitch.paused && appState.platforms.kick.paused);
-    const updateGlobalBtn = (btn, sizeClass) => {
-      if (!btn) return;
-      btn.textContent = allPaused ? "Start All" : "Stop All";
-      btn.className = `btn ${allPaused ? "btn-primary" : "btn-danger"}${sizeClass}`;
-    };
-    updateGlobalBtn(document.getElementById("btn-toggle-all"), "");
-    updateGlobalBtn(document.getElementById("btn-sidebar-toggle-all"), " btn-sm btn-full");
-
-    const container = document.getElementById("platform-cards");
-    const defs = [
-      { key: "twitch", name: "Twitch" },
-      { key: "kick", name: "Kick" },
-    ];
-    container.innerHTML = defs.map(({ key, name }) => {
-      const p = appState.platforms[key];
-      const acct = p.signedIn ? (p.username || "Signed in") : "Not signed in";
-      const ch = p.channel || "—";
-      const detail = !p.enabled ? "Disabled in Settings" : (p.detail || "");
-      const bal = p.balance !== null && p.balance !== undefined ? fmtNum(p.balance) : "—";
-      const earned = p.sessionEarned > 0 ? `+${fmtNum(p.sessionEarned)}` : "0";
-      const elapsed = p.health === "Active" ? fmtDuration(p.elapsedSecs) : "—";
-      const queue = `${p.channels.length} ch`;
-      const toggleLabel = p.paused ? "Start Watching" : "Stop Watching";
-      const toggleClass = p.paused ? "btn-primary" : "btn-danger";
-      return `
-        <div class="card platform-card ${key}">
-          <div class="card-top">
-            <div class="platform-tag">
-              <span class="platform-dot ${key}"></span>
-              ${name}
-              <span class="account-pill">${esc(acct)}</span>
-            </div>
-            <span class="status-pill ${healthClass(p.health)}">
-              <span class="dot"></span>${esc(p.health)}
-            </span>
-          </div>
-          <div class="channel-hero">
-            <div class="hero-left">
-              ${avatar(key, p.channel || name, p.avatars && p.avatars[p.channel], "lg")}
-              <div style="min-width:0;">
-                <div class="channel-name">${esc(ch)}</div>
-                <div class="channel-detail">${esc(detail)}</div>
-              </div>
-            </div>
-            <button class="btn btn-sm ${toggleClass}" data-watch-toggle="${key}" data-paused="${p.paused ? "1" : "0"}" ${!p.enabled ? "disabled" : ""}>${toggleLabel}</button>
-          </div>
-          <div class="metrics">
-            <div class="metric">
-              <div class="metric-label">Balance</div>
-              <div class="metric-val">${bal}</div>
-            </div>
-            <div class="metric">
-              <div class="metric-label">Session</div>
-              <div class="metric-val ${p.sessionEarned > 0 ? "earned" : ""}">${earned}</div>
-            </div>
-            <div class="metric">
-              <div class="metric-label">Watch Time</div>
-              <div class="metric-val">${elapsed}</div>
-            </div>
-            <div class="metric">
-              <div class="metric-label">Queue</div>
-              <div class="metric-val">${queue}</div>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join("");
-
-    container.querySelectorAll("button[data-watch-toggle]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const paused = btn.dataset.paused === "1";
-        send({ cmd: "watch_toggle", platform: btn.dataset.watchToggle, paused: !paused });
-      });
-    });
-
-    renderLogs();
+  function rewardImage(src) {
+    if (typeof src !== "string") return "";
+    try {
+      const url = new URL(src.replace("{width}", "144").replace("{height}", "192"));
+      if (url.protocol === "https:" && /(?:^|\.)(kick\.com|kickcdn\.com|kick\.video|ttvnw\.net|twitchcdn\.net|jtvnw\.net|twitch\.tv)$/.test(url.hostname)) {
+        return `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(url.href)}" onerror="this.remove()">`;
+      }
+    } catch {}
+    return "";
   }
 
-  function renderLogs() {
-    if (!appState) return;
-    for (const [key, tag] of [["twitch", "[Twitch]"], ["kick", "[Kick]"]]) {
-      const body = document.getElementById(`log-body-${key}`);
-      const wasAtBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 28;
-      const lines = appState.logs.filter((line) => line.includes(tag));
-      if (lines.length === 0) {
-        body.innerHTML = `<div style="color:var(--dim);">No log entries yet.</div>`;
-        continue;
-      }
-      body.innerHTML = lines.map((line) => {
-        let html = esc(line.replace(tag + " ", "").replace(tag, ""));
-        html = html.replace(/^(\[\d{2}:\d{2}:\d{2}\])/, `<span class="ts">$1</span>`);
-        return `<div class="log-line">${html}</div>`;
-      }).join("");
-      if (wasAtBottom) {
-        body.scrollTop = body.scrollHeight;
-      }
+  const services = {};
+  const setHTML = (el, html) => {
+    if (el.previousHTML !== html) {
+      el.innerHTML = html;
+      el.previousHTML = html;
     }
+  };
+  for (const key of ["twitch","kick"]) {
+    const page = byId("view-" + key);
+    page.append(byId("service").content.cloneNode(true));
+    const find = selector => page.querySelector(selector);
+    const name = key === "twitch" ? "Twitch" : "Kick";
+    const command = (cmd, args = {}) => send({cmd, platform:key, ...args});
+    const service = services[key] = {find, name, page, following:true, logTop:0};
+    page.setAttribute("aria-label", name);
+    find(".profile").onclick = () => navigate("accounts");
+    find(".watch").onclick = () => command("watch_toggle",{paused:!appState.platforms[key].paused});
+    find(".mode").onclick = () => {
+      const option = key + "_drops";
+      command("options_save",{options:{[option]:!appState.options[option]}});
+    };
+    find(".mode").title = key === "kick" ? "Monitor rewards without video" : "Play muted video at the lowest quality and monitor Drops";
+    find(".stream").onclick = () => command("open_stream");
+    find(".reward-grid").onclick = event => {
+      const button = event.target.closest("button[data-claim]");
+      if (!button || button.disabled) return;
+      const reward = appState.platforms[key].inventory.rows[button.dataset.claim];
+      command("claim_drop", {reward});
+    };
+    find(".refresh").onclick = () => command("refresh_inventory");
+    find(".clear").onclick = () => command("logs_clear");
+    const body = find(".log-body");
+    body.onscroll = () => {
+      if (!body.clientHeight) return;
+      service.logTop = body.scrollTop;
+      service.following = body.scrollHeight - body.scrollTop - body.clientHeight < 24;
+    };
+    const showLog = open => {
+      body.hidden = !open;
+      const toggle = find(".activity .plain");
+      toggle.textContent = (open ? "▾" : "▸") + "  Activity log";
+      toggle.setAttribute("aria-expanded",open);
+      if (open) body.scrollTop = service.following ? body.scrollHeight : service.logTop;
+    };
+    // A minimized WebView can briefly match the compact breakpoint.
+    // Only use automatic sizing until the user chooses a state for this log.
+    let logPreference;
+    const updateLog = () => showLog(logPreference ?? !compact.matches);
+    find(".activity .plain").onclick = () => {
+      logPreference = body.hidden;
+      updateLog();
+    };
+    compact.addEventListener("change", updateLog);
+    updateLog();
+  }
+  navigate("twitch",false);
+
+  function renderService() {
+    if (!appState) return;
+    byId("btn-toggle-all").textContent = Object.values(appState.platforms).every(p => p.paused) ? "Start all" : "Stop all";
+    const key = activeView;
+    const service = services[key];
+    if (!service) return;
+    const {find, name, page} = service;
+    const p = appState.platforms[key];
+    const monitoring = appState.options[key + "_drops"];
+    const health = !p.enabled ? "Disabled" : p.paused ? "Stopped" : p.health;
+    const detail = !p.enabled ? "Enable in Settings" : !p.signedIn ? "Sign in through Accounts" :
+      health === "Active" && monitoring && key === "twitch" ? appState.playback : p.detail || (health === "Active" ? "Live now" : health);
+    const identity = (label, subtitle) => '<div class="identity"><strong title="' + esc(label) + '">' + esc(label) +
+      '</strong><small title="' + esc(subtitle) + '">' + esc(subtitle) + '</small></div>';
+    setHTML(find(".streamer"), avatar(key,p.channel || name,p.avatars?.[p.channel]) + identity(p.channel || "No channel",detail));
+    setHTML(find(".category"), '<div class="cover drop-art">◇' + (p.channel ? rewardImage(p.cover) : "") + '</div>' +
+      identity(p.channel && p.game || "Unknown category","Game / category"));
+    const account = p.signedIn ? p.displayName || p.username || "Account" : "Sign in";
+    setHTML(find(".profile"), avatar(key,account,p.profileImage) + identity(account,"My account"));
+    const seconds = p.channel ? p.elapsedSecs : 0;
+    const time = [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n => String(n).padStart(2,"0")).join(":");
+    const hasBalance = p.channel && p.balance != null;
+    find(".balance").textContent = hasBalance ? fmtNum(p.balance) : "—";
+    find(".earned").textContent = hasBalance ? "(+" + fmtNum(p.sessionEarned) + ")" : "";
+    find(".duration").textContent = time;
+    find(".queue").textContent = p.channels.length;
+    const watch = find(".watch");
+    watch.disabled = !p.enabled || !p.signedIn;
+    watch.className = "btn watch " + (p.paused ? "btn-" + key : "btn-danger");
+    setHTML(watch,(p.paused ? "Start" : "Stop") + '<span class="full">watching</span>');
+    find(".stream").disabled = !p.channel;
+    find(".mode").setAttribute("aria-pressed",monitoring);
+    find(".mode").setAttribute("aria-label","Drops Mode");
+    const claim = find(".claim");
+    claim.hidden = key !== "twitch";
+    const state = appState.claim || "Disabled";
+    claim.textContent = "Bonus · " + state;
+    claim.title = "Channel Points auto-claim. For sign-in issues, re-authenticate in Accounts.";
+    claim.className = "claim " + (/^Active|^Claimed/.test(state) ? "ok" : state === "Claiming" ? "busy" :
+      state === "Reconnecting" ? "warn" : /required|Check/.test(state) ? "error" : "hint");
+    renderRewards(find, p, monitoring);
+    renderLog(service);
+  }
+
+  function remainingTime({required, minutes, percent, claimed}) {
+    if (claimed || percent === 100) return "0 minutes left";
+    const exact = Number.isFinite(minutes);
+    if (!(required > 0) || (!exact && !Number.isFinite(percent))) return "Time unavailable";
+    const left = Math.max(0, Math.ceil(exact ? required - minutes : required * (100 - percent) / 100));
+    return (exact ? "" : "≈") + fmtNum(left) + (left === 1 ? " minute left" : " minutes left");
+  }
+
+  function renderRewards(find, p, monitoring) {
+    const {rows,message,claiming} = p.inventory;
+    const rewards = rows || [];
+    find(".refresh").disabled = !p.signedIn || !!claiming || message === "Refreshing…";
+    const hint = find(".activity .hint");
+    hint.textContent = message || (!monitoring && rows ? "Cached" : "");
+    hint.title = hint.textContent;
+    const items = rewards.map((r, index) => {
+      const game = /^a participating live channel$/i.test(r.game) ? "" : r.game;
+      const known = Number.isFinite(r.percent);
+      const minutes = remainingTime(r);
+      const ready = p.signedIn && r.claimable === true && !r.claimed && r.percent === 100;
+      const action = ready ? '<button class="btn btn-sm claim-drop" data-claim="' + index + '"' +
+        (claiming ? ' disabled' : '') + '><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8H8a2.5 2.5 0 1 1 2.3-3.5L12 8l1.7-3.5A2.5 2.5 0 1 1 16 8Z"/></svg>' +
+        (claiming?.name === r.name && claiming?.game === r.game ? "Claiming…" : "Claim") + '</button>' :
+        r.claimed || (r.percent === 100 && !r.claimable) ?
+          '<span class="drop-claimed"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 3 3 7-7"/></svg>claimed!</span>' :
+          '<span>' + esc(minutes) + '</span>';
+      return '<article class="drop-item"><div class="drop-art">◇' + rewardImage(r.image) +
+        '</div><div class="drop-info"><div class="drop-name" title="' + esc([game,r.name].filter(Boolean).join(" · ")) + '">' + esc(r.name) +
+        '</div>' + (ready ? '' : '<progress class="drop-bar" max="100" value="' + (known ? r.percent : 0) + '"></progress>') +
+        '<div class="drop-meta">' + action + '<strong>' + (known ? r.percent + "%" : "—") + '</strong></div></div></article>';
+    }).join("");
+    const empty = !p.signedIn ? "Sign in through Accounts to check your rewards." : message ||
+      (rows ? "No rewards in progress." : "Enable Drops Mode or refresh to check your inventory.");
+    setHTML(find(".reward-grid"),items || '<div class="hint">' + esc(empty) + '</div>');
+  }
+
+  function renderLog(service) {
+    const {find,name} = service;
+    const body = find(".log-body");
+    const entries = [];
+    const tag = "[" + name + "]";
+    for (const line of appState.logs) {
+      if (!line.includes(tag)) continue;
+      const text = line.split(tag).slice(1).join(tag).trim();
+      const kind = /error|failed|rejected|required/i.test(text) ? "error" : /warn|retry|reconnect|skipped/i.test(text) ? "warn" :
+        /claimed/i.test(text) ? "ok" : /balance|points/i.test(text) ? "points" : "";
+      const prev = entries.at(-1);
+      if (prev?.text === text && ["warn","error"].includes(kind)) prev.count++;
+      else entries.push({text,kind,time:line.slice(1,9),count:1});
+    }
+    const top = service.logTop;
+    setHTML(body, entries.map(e => '<div class="log-line ' + e.kind + '"><span class="ts">' + esc(e.time) + '</span>' +
+      esc(e.text) + (e.count > 1 ? " ×" + e.count : "") + '</div>').join("") || '<span class="hint">No activity yet.</span>');
+    if (!body.hidden) body.scrollTop = service.following ? body.scrollHeight : top;
   }
 
   function renderChannels() {
@@ -1490,15 +1616,17 @@
 
   function renderChannelsFor(platform) {
     if (!appState) return;
-    const activeChannelPlatform = platform;
-    const p = appState.platforms[activeChannelPlatform];
+    const p = appState.platforms[platform];
     const list = p.channels || [];
     document.getElementById(`channels-count-${platform}`).textContent =
       `${list.length} channel${list.length === 1 ? "" : "s"}${p.usingCliOverride ? " (CLI override)" : ""}`;
 
     const container = document.getElementById(`channel-list-${platform}`);
+    const signature = JSON.stringify([list,p.avatars,p.channel,p.health]);
+    if (container.signature === signature || dragIndex !== null) return;
+    container.signature = signature;
     if (list.length === 0) {
-      container.innerHTML = `<div class="empty-state">No ${activeChannelPlatform === "twitch" ? "Twitch" : "Kick"} channels configured yet. Add one above to start watching.</div>`;
+      container.innerHTML = `<div class="empty-state">No ${platform === "twitch" ? "Twitch" : "Kick"} channels configured yet. Add one above to start watching.</div>`;
       return;
     }
 
@@ -1508,7 +1636,7 @@
         <div class="channel-item" draggable="true" data-idx="${idx}">
           <div class="channel-left">
             <span class="rank">#${idx + 1}</span>
-            ${avatar(activeChannelPlatform, ch, p.avatars && p.avatars[ch], "sm")}
+            ${avatar(platform, ch, p.avatars && p.avatars[ch], "sm")}
             <span class="ch-slug">${esc(ch)}</span>
             ${isLive ? `<span class="live-badge">WATCHING</span>` : ""}
           </div>
@@ -1527,7 +1655,7 @@
         e.stopPropagation();
         const act = btn.dataset.act;
         if (act === "remove") {
-          send({ cmd: "channel_remove", platform: activeChannelPlatform, channel: btn.dataset.ch });
+          send({ cmd: "channel_remove", platform: platform, channel: btn.dataset.ch });
           return;
         }
         const idx = Number(btn.dataset.idx);
@@ -1540,7 +1668,7 @@
           const [item] = next.splice(idx, 1);
           next.unshift(item);
         }
-        send({ cmd: "channel_reorder", platform: activeChannelPlatform, channels: next });
+        send({ cmd: "channel_reorder", platform: platform, channels: next });
       });
     });
 
@@ -1562,7 +1690,7 @@
         const [moved] = next.splice(dragIndex, 1);
         next.splice(dropIndex, 0, moved);
         dragIndex = null;
-        send({ cmd: "channel_reorder", platform: activeChannelPlatform, channels: next });
+        send({ cmd: "channel_reorder", platform: platform, channels: next });
       });
     });
   }
@@ -1570,6 +1698,9 @@
   function renderAccounts() {
     if (!appState) return;
     const container = document.getElementById("account-cards");
+    const signature = JSON.stringify(Object.values(appState.platforms).map(p => [p.signedIn,p.loginPending,p.username]));
+    if (container.signature === signature) return;
+    container.signature = signature;
     const defs = [
       { key: "twitch", name: "Twitch", btnClass: "btn-twitch" },
       { key: "kick", name: "Kick", btnClass: "btn-kick" },
@@ -1635,7 +1766,7 @@
 
   function populateSettings(opts) {
     if (!opts) return;
-    const bools = ["enable_twitch", "enable_kick", "auto_claim_bonus", "random_channel_switch", "tray_enabled", "start_in_tray", "close_to_tray"];
+    const bools = ["enable_twitch", "enable_kick", "auto_claim_bonus", "auto_claim_drops", "twitch_drops", "kick_drops", "random_channel_switch", "tray_enabled", "start_in_tray", "close_to_tray"];
     for (const k of bools) {
       const el = document.getElementById(`opt-${k}`);
       if (el) el.checked = Boolean(opts[k]);
@@ -1656,10 +1787,13 @@
     window.chrome.webview.addEventListener("message", (event) => {
       const msg = event.data;
       if (!msg || !msg.type) return;
-      if (msg.type === "state") {
+      if (msg.type === "navigation" && msg.data && ["twitch","kick"].includes(msg.data.platform)) {
+        document.body.classList.toggle("collapsed",msg.data.collapsed);
+        navigate(msg.data.platform,false);
+      } else if (msg.type === "state") {
         appState = msg.data;
         document.body.classList.toggle("maximized", Boolean(appState.maximized));
-        renderDashboard();
+        renderService();
         renderChannels();
         renderAccounts();
         if (!settingsDirty) {

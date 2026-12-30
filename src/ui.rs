@@ -41,6 +41,8 @@ pub struct WatchOptions {
 
 pub(crate) struct PlatformSlot {
     pub(crate) channel: String,
+    pub(crate) game: Option<String>,
+    pub(crate) cover: Option<String>,
     pub(crate) health: WatchHealth,
     pub(crate) detail: Option<String>,
     pub(crate) balance: Option<u32>,
@@ -61,6 +63,8 @@ impl PlatformSlot {
     fn new() -> Self {
         Self {
             channel: String::new(),
+            game: None,
+            cover: None,
             health: WatchHealth::Idle,
             detail: None,
             balance: None,
@@ -88,6 +92,7 @@ impl PlatformSlot {
 }
 
 pub(crate) struct AppState {
+    pub(crate) bonus: Option<(String, Option<String>, u32)>,
     pub(crate) slots: HashMap<Platform, PlatformSlot>,
     pub(crate) logs: VecDeque<String>,
     pub(crate) storage: Option<Storage>,
@@ -168,6 +173,7 @@ impl AppState {
 
         Self {
             slots,
+            bonus: None,
             logs: VecDeque::with_capacity(MAX_LOG_LINES),
             storage,
             pending_logins: HashMap::new(),
@@ -201,6 +207,8 @@ impl AppState {
                     slot.channel = channel.clone();
                     slot.health = WatchHealth::Connecting;
                     slot.detail = None;
+                    slot.game = None;
+                    slot.cover = None;
                     slot.balance = None;
                     slot.initial_balance = None;
                     slot.session_earned = 0;
@@ -282,45 +290,26 @@ impl AppState {
                     echo_stdout,
                 );
             }
-            WatchEvent::Claimed {
+            WatchEvent::Category {
                 platform,
                 channel,
-                amount,
-                total_balance,
+                game,
+                cover,
             } => {
-                let mut gained_delta = 0u32;
-                if let Some(slot) = self.slots.get_mut(&platform) {
-                    if let Some(bal) = total_balance {
-                        if slot.initial_balance.is_none() {
-                            slot.initial_balance = Some(bal);
-                        }
-                        slot.balance = Some(bal);
-                        if let Some(init) = slot.initial_balance {
-                            slot.session_earned = slot.session_earned.max(bal.saturating_sub(init));
-                        }
-                    } else if let Some(add) = amount {
-                        slot.session_earned = slot.session_earned.saturating_add(add);
-                    }
-                    if slot.session_earned > slot.persisted_earned {
-                        gained_delta = slot.session_earned - slot.persisted_earned;
-                        slot.persisted_earned = slot.session_earned;
-                    }
-                }
-                if gained_delta > 0
-                    && let Some(storage) = self.storage.as_ref()
+                if let Some(slot) = self.slots.get_mut(&platform)
+                    && slot.channel.eq_ignore_ascii_case(&channel)
                 {
-                    storage.add_points(platform, &channel, gained_delta);
+                    slot.game = game;
+                    slot.cover = cover;
                 }
-                let amt = amount
-                    .map(|a| format!("+{a}"))
-                    .unwrap_or_else(|| "bonus".into());
-                let bal = total_balance
-                    .map(|b| format!(" (total: {b})"))
-                    .unwrap_or_default();
-                self.push_log(
-                    format!("[{platform}] Claimed {amt} chest on {channel}{bal}"),
-                    echo_stdout,
-                );
+            }
+            // Only Balance updates earnings and SQLite.
+            WatchEvent::Bonus {
+                channel,
+                id,
+                balance,
+            } => {
+                self.bonus = Some((channel, id, balance));
             }
             WatchEvent::Heartbeat { platform, .. } => {
                 if let Some(slot) = self.slots.get_mut(&platform) {
@@ -484,7 +473,10 @@ impl AppState {
     }
 }
 
-pub fn run_watch(opts: WatchOptions) -> Result<(), String> {
+pub fn run_watch(
+    opts: WatchOptions,
+    mut tick: impl FnMut(&mut AppState, bool),
+) -> Result<(), String> {
     tray::disable_background_power_throttling();
     let storage = Storage::open().ok();
     let mut state = AppState::new(&opts, storage);
@@ -522,9 +514,9 @@ pub fn run_watch(opts: WatchOptions) -> Result<(), String> {
     }
 
     let result = if opts.no_tui {
-        run_plain_loop(&mut state, &watchers)
+        run_plain_loop(&mut state, &watchers, &mut tick)
     } else {
-        run_tui_loop(&mut state, &watchers)
+        run_tui_loop(&mut state, &watchers, &mut tick)
     };
 
     tray::mark_explicit_quit();
@@ -538,7 +530,11 @@ pub fn run_watch(opts: WatchOptions) -> Result<(), String> {
     result
 }
 
-fn run_plain_loop(state: &mut AppState, watchers: &WatcherManager) -> Result<(), String> {
+fn run_plain_loop(
+    state: &mut AppState,
+    watchers: &WatcherManager,
+    tick: &mut impl FnMut(&mut AppState, bool),
+) -> Result<(), String> {
     if !state.in_tray {
         println!("Vigil watching (plain mode). Press Ctrl+C to stop.");
     }
@@ -547,6 +543,7 @@ fn run_plain_loop(state: &mut AppState, watchers: &WatcherManager) -> Result<(),
             state.apply_event(ev, !state.in_tray);
         }
         state.check_channel_files(watchers, !state.in_tray);
+        tick(state, !state.in_tray);
         state.flush_all_watch_times();
         state.maybe_update_tray_tooltip();
 
@@ -578,7 +575,11 @@ fn run_plain_loop(state: &mut AppState, watchers: &WatcherManager) -> Result<(),
     Ok(())
 }
 
-fn run_tui_loop(state: &mut AppState, watchers: &WatcherManager) -> Result<(), String> {
+fn run_tui_loop(
+    state: &mut AppState,
+    watchers: &WatcherManager,
+    tick: &mut impl FnMut(&mut AppState, bool),
+) -> Result<(), String> {
     let mut terminal: Option<Terminal<CrosstermBackend<io::Stdout>>> = if !state.in_tray {
         Some(enter_tui().map_err(|err| format!("could not start TUI: {err}"))?)
     } else {
@@ -595,6 +596,7 @@ fn run_tui_loop(state: &mut AppState, watchers: &WatcherManager) -> Result<(), S
             state.apply_event(ev, false);
         }
         state.check_channel_files(watchers, false);
+        tick(state, false);
         state.poll_pending_logins(watchers, false);
         state.flush_all_watch_times();
         state.maybe_update_tray_tooltip();

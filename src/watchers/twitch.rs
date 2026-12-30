@@ -1,12 +1,13 @@
 //! Twitch streamless HLS presence (zero-video HEAD), Spade `minute-watched` heartbeat,
 //! and Channel Points bonus chest auto-claimer.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use rand::RngExt;
 use serde_json::{Value, json};
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use super::{WatchEvent, WatchHealth, WatchStopReason};
 use crate::auth;
@@ -15,17 +16,20 @@ use crate::http;
 use crate::platform::Platform;
 
 const TWITCH_WEB_CLIENT_ID: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
-const TWITCH_ANDROID_CLIENT_ID: &str = "kd1unb4b3q4t58fwlpcbzcbnm76a8fp";
-const TWITCH_TV_CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
 
 const GQL_URL: &str = "https://gql.twitch.tv/gql";
 const CHANNEL_POINTS_CONTEXT_HASH: &str =
     "1530a003a7d374b0380b79db0be0534f30ff46e61cffa2bc0e2468a909fbc024";
-const CLAIM_COMMUNITY_POINTS_HASH: &str =
-    "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0";
 const PLAYBACK_ACCESS_TOKEN_HASH: &str =
     "0828119ded1c13477966434e15800ff57ddacf13ba1911c129dc2200705b0712";
 const DEFAULT_SPADE_URL: &str = "https://spade.twitch.tv/track";
+
+// Only the desktop GUI can supply playback. CLI and TUI keep their normal watcher.
+static HAS_DESKTOP_PLAYER: AtomicBool = AtomicBool::new(false);
+
+pub fn set_desktop_player_available(available: bool) {
+    HAS_DESKTOP_PLAYER.store(available, Ordering::Relaxed);
+}
 
 const POLL_INTERVAL: Duration = Duration::from_secs(30);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
@@ -36,12 +40,14 @@ pub struct ChannelContext {
     pub broadcast_id: Option<String>,
     pub user_id: Option<String>,
     pub balance: Option<u32>,
+    pub game: Option<String>,
+    pub cover: Option<String>,
+    pub claim_known: bool,
     pub available_claim_id: Option<String>,
 }
 
-/// Maintains a zero-bandwidth authenticated HLS playlist session on `usher.ttvnw.net`
-/// and `HEAD` pings on the lowest-bitrate/audio-only `.ts` segment so Twitch's backend
-/// recognizes active media playback for watch time & channel points.
+/// Checks the authenticated playlist and segment headers without playing video.
+/// These requests do not confirm Twitch Drops progress.
 struct HlsPresence {
     channel: String,
     auth_token: String,
@@ -130,14 +136,11 @@ pub async fn run_watch(
 
     let mut hls = HlsPresence::new(channel_login.clone(), auth_token.clone(), device_id.clone());
     let mut auth_token = auth_token;
-    let mut last_balance: Option<u32> = None;
     let mut last_reported_balance: Option<u32> = None;
     let mut last_heartbeat: Option<Instant> = None;
     let mut active_sent = false;
     let mut consecutive_errors: u32 = 0;
     let mut offline_polls: u8 = 0;
-    let mut last_claimed_id: Option<String> = None;
-    let mut failed_claim_id: Option<String> = None;
 
     loop {
         if let Some(fresh_token) = auth::global().cookie_value(Platform::Twitch, "auth-token")
@@ -174,63 +177,26 @@ pub async fn run_watch(
                         balance: b,
                     });
                 }
-                if config::current_options().auto_claim_bonus
-                    && let Some(claim_id) = ctx.available_claim_id.clone()
-                    && last_claimed_id.as_deref() != Some(claim_id.as_str())
+                let _ = outbox.send(WatchEvent::Category {
+                    platform: Platform::Twitch,
+                    channel: channel_login.clone(),
+                    game: ctx.game,
+                    cover: ctx.cover,
+                });
+                if ctx.claim_known
+                    && let Some(balance) = ctx.balance
                 {
-                    let ch = channel_login.clone();
-                    let cid = ctx.channel_id.clone();
-                    let tok = auth_token.clone();
-                    let dev = device_id.clone();
-                    let claim_id_for_call = claim_id.clone();
-                    let claim_res = tokio::task::spawn_blocking(move || {
-                        claim_community_points(&cid, &claim_id_for_call, &tok, &dev)
-                    })
-                    .await
-                    .unwrap_or_else(|err| Err(format!("claim task failed: {err}")));
-
-                    match claim_res {
-                        Ok(outcome) => {
-                            last_claimed_id = Some(claim_id);
-                            failed_claim_id = None;
-                            let (amount, total_balance) = match outcome {
-                                ClaimOutcome::NewBalance(new_balance) => {
-                                    let amt = match last_balance {
-                                        Some(prev) if new_balance > prev => {
-                                            Some(new_balance - prev)
-                                        }
-                                        _ => None,
-                                    };
-                                    last_balance = Some(new_balance);
-                                    last_reported_balance = Some(new_balance);
-                                    (amt, Some(new_balance))
-                                }
-                                ClaimOutcome::Earned(earned) => (earned, last_balance),
-                            };
-                            let _ = outbox.send(WatchEvent::Claimed {
-                                platform: Platform::Twitch,
-                                channel: ch,
-                                amount,
-                                total_balance,
-                            });
-                        }
-                        Err(err) => {
-                            warn!(channel = %channel_login, %err, "Twitch claim failed");
-                            if failed_claim_id.as_deref() != Some(claim_id.as_str()) {
-                                failed_claim_id = Some(claim_id);
-                                let _ = outbox.send(WatchEvent::Log {
-                                    platform: Platform::Twitch,
-                                    message: format!("Bonus claim skipped on {ch}: {err}"),
-                                });
-                            }
-                        }
-                    }
-                } else if let Some(b) = ctx.balance {
-                    last_balance = Some(b);
+                    let _ = outbox.send(WatchEvent::Bonus {
+                        channel: channel_login.clone(),
+                        id: ctx.available_claim_id,
+                        balance,
+                    });
                 }
 
                 // Zero-bandwidth HLS presence ping (every 30s while stream is live).
-                if ctx.broadcast_id.is_some() {
+                let streamless = !HAS_DESKTOP_PLAYER.load(Ordering::Relaxed)
+                    || !config::current_options().twitch_drops;
+                if streamless && ctx.broadcast_id.is_some() {
                     let mut hls_local = HlsPresence {
                         channel: hls.channel.clone(),
                         auth_token: hls.auth_token.clone(),
@@ -254,7 +220,8 @@ pub async fn run_watch(
                 let should_beat = last_heartbeat
                     .map(|t| t.elapsed() >= HEARTBEAT_INTERVAL)
                     .unwrap_or(true);
-                if should_beat
+                if streamless
+                    && should_beat
                     && let (Some(broadcast_id), Some(user_id)) =
                         (ctx.broadcast_id.clone(), ctx.user_id.clone())
                 {
@@ -427,7 +394,7 @@ fn fetch_channel_points_context(channel: &str, auth_token: &str) -> Result<Chann
     ];
 
     let raw_body = json!({
-        "query": "query($login: String!) { currentUser { id } user(login: $login) { id stream { id } channel { self { communityPoints { balance availableClaim { id } } } } } }",
+        "query": "query($login: String!) { currentUser { id } user(login: $login) { id stream { id game { name boxArtURL } } channel { self { communityPoints { balance availableClaim { id } } } } } }",
         "variables": { "login": channel }
     });
     if let Ok(resp) = http::post_json(GQL_URL, &raw_body, &headers)
@@ -453,12 +420,13 @@ fn fetch_channel_points_context(channel: &str, auth_token: &str) -> Result<Chann
     let resp = http::post_json(GQL_URL, &persisted_body, &headers)?;
     let mut ctx = parse_channel_points_context(&resp)
         .ok_or_else(|| "missing channel data in Twitch GQL response".to_owned())?;
-    if ctx.user_id.is_none() || ctx.broadcast_id.is_none() {
+    if ctx.user_id.is_none() || ctx.broadcast_id.is_none() || ctx.game.is_none() {
         let ids_body = json!({
-            "query": "query($login: String!) { currentUser { id } user(login: $login) { stream { id } } }",
+            "query": "query($login: String!) { currentUser { id } user(login: $login) { stream { id game { name boxArtURL } } } }",
             "variables": { "login": channel }
         });
         if let Ok(id_resp) = http::post_json(GQL_URL, &ids_body, &headers) {
+            (ctx.game, ctx.cover) = category(&id_resp["data"]["user"]);
             if ctx.user_id.is_none() {
                 ctx.user_id = id_resp
                     .pointer("/data/currentUser/id")
@@ -474,6 +442,16 @@ fn fetch_channel_points_context(channel: &str, auth_token: &str) -> Result<Chann
         }
     }
     Ok(ctx)
+}
+
+fn category(user: &Value) -> (Option<String>, Option<String>) {
+    let game = &user["stream"]["game"];
+    (
+        game["name"].as_str().map(str::to_owned),
+        game["boxArtURL"]
+            .as_str()
+            .map(|url| url.replace("{width}", "144").replace("{height}", "192")),
+    )
 }
 
 pub fn parse_channel_points_context(resp: &Value) -> Option<ChannelContext> {
@@ -500,94 +478,19 @@ pub fn parse_channel_points_context(resp: &Value) -> Option<ChannelContext> {
         .and_then(Value::as_str)
         .map(str::to_owned);
 
+    let (game, cover) = category(user);
     Some(ChannelContext {
+        game,
+        cover,
+        claim_known: cp.is_some_and(|c| {
+            c.get("availableClaim").is_some_and(Value::is_null) || available_claim_id.is_some()
+        }),
         channel_id,
         broadcast_id,
         user_id,
         balance,
         available_claim_id,
     })
-}
-
-enum ClaimOutcome {
-    NewBalance(u32),
-    Earned(Option<u32>),
-}
-
-fn claim_community_points(
-    channel_id: &str,
-    claim_id: &str,
-    auth_token: &str,
-    device_id: &str,
-) -> Result<ClaimOutcome, String> {
-    let auth_header = format!("OAuth {auth_token}");
-    let persisted_body = json!({
-        "operationName": "ClaimCommunityPoints",
-        "variables": {
-            "input": {
-                "channelID": channel_id,
-                "claimID": claim_id
-            }
-        },
-        "extensions": {
-            "persistedQuery": {
-                "version": 1,
-                "sha256Hash": CLAIM_COMMUNITY_POINTS_HASH
-            }
-        }
-    });
-
-    // Try Android & TV client IDs first (which don't enforce Kasada web integrity checks),
-    // falling back to Web client ID.
-    let mut last_err = String::from("claim failed");
-    for client_id in [
-        TWITCH_ANDROID_CLIENT_ID,
-        TWITCH_TV_CLIENT_ID,
-        TWITCH_WEB_CLIENT_ID,
-    ] {
-        let headers = [
-            ("Client-Id", client_id),
-            ("Authorization", auth_header.as_str()),
-            ("X-Device-Id", device_id),
-            ("Origin", "https://www.twitch.tv"),
-            ("Referer", "https://www.twitch.tv/"),
-        ];
-        let resp = match http::post_json(GQL_URL, &persisted_body, &headers) {
-            Ok(r) => r,
-            Err(err) => {
-                last_err = err;
-                continue;
-            }
-        };
-        if let Some(err) = resp
-            .pointer("/data/claimCommunityPoints/error/code")
-            .and_then(Value::as_str)
-        {
-            return Err(format!("Twitch claim error: {err}"));
-        }
-        if let Some(pts) = resp
-            .pointer("/data/claimCommunityPoints/currentPoints")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-        {
-            return Ok(ClaimOutcome::NewBalance(pts));
-        }
-        if resp
-            .pointer("/data/claimCommunityPoints/claim/id")
-            .is_some()
-        {
-            let earned = resp
-                .pointer("/data/claimCommunityPoints/claim/pointsEarnedTotal")
-                .and_then(Value::as_u64)
-                .and_then(|v| u32::try_from(v).ok());
-            return Ok(ClaimOutcome::Earned(earned));
-        }
-        if let Some(msg) = resp.pointer("/errors/0/message").and_then(Value::as_str) {
-            last_err = format!("GQL error: {msg}");
-            continue;
-        }
-    }
-    Err(last_err)
 }
 
 fn resolve_spade_url(channel: &str) -> String {
@@ -772,8 +675,27 @@ mod tests {
                 broadcast_id: Some("777888".into()),
                 user_id: Some("999".into()),
                 balance: Some(1450),
+                game: None,
+                cover: None,
+                claim_known: true,
                 available_claim_id: Some("claim-abc".into()),
             }
+        );
+    }
+
+    #[test]
+    fn missing_claim_data_is_not_a_confirmation() {
+        let mut data = json!({"data":{"user":{"id":"1","stream":{"game":{"name":"Game","boxArtURL":"https://example.com/{width}x{height}"}},"channel":{"self":{"communityPoints":{"balance":20}}}}}});
+        let Some(ctx) = parse_channel_points_context(&data) else {
+            panic!("missing channel");
+        };
+        assert!(!ctx.claim_known);
+        assert_eq!(ctx.game.as_deref(), Some("Game"));
+        assert_eq!(ctx.cover.as_deref(), Some("https://example.com/144x192"));
+        data["data"]["user"]["channel"]["self"]["communityPoints"]["availableClaim"] = Value::Null;
+        assert!(
+            parse_channel_points_context(&data)
+                .is_some_and(|c| c.claim_known && c.available_claim_id.is_none())
         );
     }
 
